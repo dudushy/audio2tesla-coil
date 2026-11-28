@@ -39,3 +39,5 @@ line-length = 100
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# raiz no sys.path: alguns testes importam auxiliares com `from tests.test_web import ...`
+pythonpath = ["."]
