@@ -18,7 +18,36 @@ link ou arquivo → (trecho início/fim) → (Demucs: isola um stem) → notas (
 
 **Limitações:** não é hi-fi; em mixagem cheia a transcrição erra e a nota mais aguda nem sempre é a melodia (o app avisa quando mais de 30% do tempo tem notas sobrepostas). Um `.mid` de melodia costuma dar o melhor resultado.
 
-## Como usar
+## Instalar com a imagem pronta (Portainer / Raspberry Pi)
+
+Não precisa clonar nem compilar. Há imagens para PC (amd64) e ARM 64 bits (arm64; no Raspberry Pi, `uname -m` deve mostrar `aarch64`):
+
+| Tag | Conteúdo |
+|---|---|
+| `ghcr.io/dudushy/audio2tesla-coil:lite` | Sem PyTorch: `.mid`, `.nbs`, gravação e transcrição da mixagem (`mix`). Indicada para Raspberry Pi. |
+| `ghcr.io/dudushy/audio2tesla-coil:latest` | Completa, com separação de stems (Demucs, RoFormer) e YourMT3+. Pesada: exige bastante memória, disco e CPU. |
+
+**No Portainer:** **Stacks → Add stack**, nome `audio2tesla-coil`, **Web editor**, cole o conteúdo de [`docker-compose.portainer.yml`](docker-compose.portainer.yml), adicione as variáveis abaixo em **Environment variables** e clique em **Deploy the stack**.
+
+| Variável | Padrão | Para que serve |
+|---|---|---|
+| `COIL_LAN_IP` | vazio | IP do aparelho na rede (ex.: `192.168.0.50`), incluído no certificado HTTPS. Recomendada. |
+| `COIL_TAG` | `lite` | `latest` para a versão completa. |
+| `COIL_PORT_HOST` | `1337` | Porta no aparelho, se a 1337 estiver ocupada. |
+| `COIL_HTTPS` | `1` | `0` desativa o HTTPS (sem microfone ao abrir pelo IP). |
+
+**Só com Docker:** baixe o `docker-compose.portainer.yml` e rode `COIL_LAN_IP=<IP> docker compose -f docker-compose.portainer.yml up -d`.
+
+Abra `https://<IP>:1337` e aceite o aviso do certificado autoassinado (**Avançado → Continuar**).
+
+- Na `lite`, marque a parte **`mix`** em **Opções** ao converter áudio: `other` (padrão) e `vocals` precisam da versão completa.
+- Os dados ficam no volume `coil-data`. Para os cookies do YouTube (veja abaixo): `docker cp cookies.txt <container>:/data/cookies.txt`.
+- **Atualizar:** no Portainer, **Editor → Update the stack** com **Re-pull image**; no terminal, `docker compose -f docker-compose.portainer.yml pull` e depois `up -d`.
+- A API não tem autenticação: use só em rede confiável.
+
+**Publicar uma versão (mantenedor):** `git tag v0.1.0 && git push origin v0.1.0`, ou **Actions → Docker → Run workflow** para atualizar só `latest` e `lite` (traz o yt-dlp mais novo). Na primeira publicação, mude a visibilidade do pacote para **Public** em **Packages → audio2tesla-coil → Package settings**.
+
+## Como usar (compilando do código)
 
 Requisitos: [Docker](https://docs.docker.com/engine/install/) com Compose.
 

@@ -12,7 +12,36 @@ link or file → (excerpt start/end) → (Demucs: isolate a stem) → notes (Bas
 → octave chosen by contour inside the coil range → 50% square wave (peak -8 dBFS) → WAV + MIDI
 ```
 
-## Usage
+## Install from the prebuilt image (Portainer / Raspberry Pi)
+
+No clone or build needed. Images exist for amd64 and arm64 (on a Raspberry Pi, `uname -m` must print `aarch64`):
+
+| Tag | Contents |
+|---|---|
+| `ghcr.io/dudushy/audio2tesla-coil:lite` | No PyTorch: `.mid`, `.nbs`, recording and full-mix (`mix`) transcription. Recommended for Raspberry Pi. |
+| `ghcr.io/dudushy/audio2tesla-coil:latest` | Full, with stem separation (Demucs, RoFormer) and YourMT3+. Needs much more memory, disk and CPU. |
+
+**Portainer:** **Stacks → Add stack**, name it `audio2tesla-coil`, choose **Web editor**, paste [`docker-compose.portainer.yml`](docker-compose.portainer.yml), add the variables below under **Environment variables**, then **Deploy the stack**.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `COIL_LAN_IP` | empty | The host's LAN IP (e.g. `192.168.0.50`), added to the HTTPS certificate. Recommended. |
+| `COIL_TAG` | `lite` | `latest` for the full version. |
+| `COIL_PORT_HOST` | `1337` | Host port, if 1337 is taken. |
+| `COIL_HTTPS` | `1` | `0` disables HTTPS (no microphone when opened by IP). |
+
+**Plain Docker:** download `docker-compose.portainer.yml` and run `COIL_LAN_IP=<IP> docker compose -f docker-compose.portainer.yml up -d`.
+
+Open `https://<IP>:1337` and accept the self-signed certificate warning.
+
+- On `lite`, pick the **`mix`** stem when converting audio: `other` (default) and `vocals` need the full version.
+- Data lives in the `coil-data` volume. For YouTube cookies: `docker cp cookies.txt <container>:/data/cookies.txt`.
+- **Update:** in Portainer, **Editor → Update the stack** with **Re-pull image**; in a terminal, `docker compose -f docker-compose.portainer.yml pull`, then `up -d`.
+- The API has no authentication: trusted networks only.
+
+**Publishing a release (maintainer):** `git tag v0.1.0 && git push origin v0.1.0`, or **Actions → Docker → Run workflow** to refresh only `latest` and `lite` (picks up the newest yt-dlp). After the first publish, set the package visibility to **Public** under **Packages → audio2tesla-coil → Package settings**.
+
+## Usage (building from source)
 
 Requires [Docker](https://docs.docker.com/engine/install/) with Compose.
 

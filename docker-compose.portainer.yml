@@ -1,0 +1,22 @@
+# Instalação com a imagem pronta (Portainer, Raspberry Pi, qualquer Docker): nada é compilado.
+# Para compilar a partir do código, use o docker-compose.yml.
+services:
+  coil:
+    # lite (padrão): sem PyTorch, indicada para Raspberry Pi. latest: completa, com separação de stems
+    image: ghcr.io/dudushy/audio2tesla-coil:${COIL_TAG:-lite}
+    ports:
+      # a API não tem autenticação: use só em rede confiável e não faça port-forward no roteador
+      - "${COIL_PORT_HOST:-1337}:1337"
+    environment:
+      # IP do aparelho que roda o container, para constar no certificado HTTPS
+      COIL_LAN_IP: ${COIL_LAN_IP:-}
+      # 0 = só HTTP (sem microfone ao abrir pelo IP da rede)
+      COIL_HTTPS: ${COIL_HTTPS:-1}
+    volumes:
+      - coil-data:/data
+      - coil-cache:/cache
+    restart: unless-stopped
+
+volumes:
+  coil-data:
+  coil-cache:
