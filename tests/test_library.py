@@ -3,7 +3,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from coil_prep import library, midiworld, noteblockworld
+from coil_prep import library, midisite, midiworld, noteblockworld, xivmidi
 from coil_prep.web.app import create_app
 from tests.test_web import midi_bytes, wait_done
 
@@ -146,3 +146,98 @@ def test_midiworld_broken_link_is_remembered_and_marked(monkeypatch):
     assert queen["action"]["type"] == "unavailable" and "indisponível" in queen["detail"]
     assert r["results"][0]["action"]["type"] == "generate"
     midiworld._broken.clear()
+
+
+XIVMIDI_PAGE = (
+    '<div class="files-grid"><div class="file-card"><div class="file-card-actions">'
+    '<a class="btn btn-ghost" href="/files/74a54b93-67aa-4130-a02c-5379daaca4ce">Details</a></div>'
+    '<button type="button" class="file-card-title" title="Dumb ways to die">'
+    '<span class="file-card-title-text">Dumb ways to die</span></button>'
+    '<p class="file-card-artist" title="Tangerine Kitty">Tangerine Kitty</p>'
+    '<div class="file-card-instruments"><span class="file-card-instrument">Harp</span></div>'
+    '<div class="bandsize-dots" role="img" aria-label="Arranged for 1 player"></div></div>'
+    '<div class="file-card"><a class="btn btn-ghost" href="/files/d199c48a-da3e-4e73-be57-cafa21f27e46">'
+    'Details</a><button type="button" class="file-card-title" title="Rock &amp; roll">x</button>'
+    '</div></div><nav class="pagination"><span class="pagination-info">Page <!-- -->1<!-- --> of '
+    '<!-- -->176</span><a href="/files?bandsize=1&page=2" class="btn btn-ghost">Next \u2192</a></nav>'
+)
+
+
+def test_xivmidi_parse_cards_and_pagination():
+    r = xivmidi.parse_search(XIVMIDI_PAGE)
+    assert r["has_next"] and r["pages"] == 176
+    assert r["results"][0] == {
+        "id": "74a54b93-67aa-4130-a02c-5379daaca4ce",
+        "title": "Dumb ways to die",
+        "artist": "Tangerine Kitty",
+        "instruments": ["Harp"],
+        "players": 1,
+    }
+    assert r["results"][1]["title"] == "Rock & roll" and r["results"][1]["artist"] == ""
+
+
+def test_xivmidi_search_builds_url_and_download_checks_id(monkeypatch):
+    urls = []
+
+    def fake(url, limit):
+        urls.append(url)
+        return XIVMIDI_PAGE.encode() if "/files?" in url else b"<html>erro</html>"
+
+    monkeypatch.setattr(xivmidi, "_get", fake)
+    xivmidi._cache.clear()
+    xivmidi._files.clear()
+    xivmidi.search("zelda theme", 2)
+    assert urls[0] == "https://xivmidi.com/files?q=zelda+theme&bandsize=1&page=3"
+    with pytest.raises(ValueError):
+        xivmidi.download("../../etc/passwd")
+    with pytest.raises(ValueError):
+        xivmidi.download("74a54b93-67aa-4130-a02c-5379daaca4ce")  # resposta não é MIDI
+
+
+def test_xivmidi_generate_endpoint(monkeypatch, tmp_path):
+    data = midi_bytes(tmp_path)
+    monkeypatch.setattr(xivmidi, "_get", lambda url, limit: data)
+    xivmidi._files.clear()
+    client = TestClient(create_app(tmp_path / "data"))
+    r = client.post(
+        "/api/xivmidi/generate",
+        json={"id": "74a54b93-67aa-4130-a02c-5379daaca4ce", "title": "Dumb ways to die"},
+    )
+    assert r.status_code == 200, r.text
+    assert wait_done(client, r.json()["jobs"][0]["id"])["status"] == "done"
+    assert client.post("/api/xivmidi/generate", json={"id": "x"}).status_code == 422
+
+
+MIDISITE_PAGE = (
+    '<p class="m1">Results <b>1</b> to <b>10</b> out of <b>343</b></p>'
+    '<p class="m2">Find sheet music for <a href="https://www.sheetmusicdirect.com/Search.aspx?'
+    'query=zelda&amp;affiliate=67601">zelda</a></p>'
+    '<p><b><a href="https://bitmidi.com/zelda-shop-mid">Download Zelda &amp; Link - Shop</a></b>'
+    "<br />101405.mid<br />Zelda Shop.mid \u2014 Free MIDI \u2014 BitMidi</p>"
+)
+
+
+def test_midisite_parse_only_result_rows_and_paginates():
+    r = midisite.parse_search(MIDISITE_PAGE, 0)
+    assert r["total"] == 343 and r["has_next"]
+    assert r["results"] == [
+        {
+            "url": "https://bitmidi.com/zelda-shop-mid",
+            "title": "Zelda & Link - Shop",
+            "file": "101405.mid",
+            "host": "bitmidi.com",
+        }
+    ]
+    assert not midisite.parse_search(MIDISITE_PAGE, 340)["has_next"]
+
+
+def test_midisite_search_url_and_link_action(monkeypatch):
+    urls = []
+    monkeypatch.setattr(midisite, "_get", lambda url: urls.append(url) or MIDISITE_PAGE.encode())
+    midisite._cache.clear()
+    r = library._midisite("the legend of zelda", 2)
+    assert urls == ["https://www.midisite.co.uk/?mode=search&t=the+legend+of+zelda&m=0&x=10&s=20"]
+    assert r["results"][0]["action"] == {
+        "type": "link",
+        "url": "https://bitmidi.com/zelda-shop-mid",
+    }

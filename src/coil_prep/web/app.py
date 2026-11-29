@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import bitmidi, feedback, lakh, library, midiworld, nbssongs, recording, scores
+from .. import bitmidi, feedback, lakh, library, midiworld, nbssongs, recording, scores, xivmidi
 from .. import notes as notes_mod
 from ..calibrate import write_mono_wav
 from ..fetch import is_url
@@ -154,6 +154,13 @@ class NbsSongIn(BaseModel):
 
 class LakhIn(BaseModel):
     path: str  # "Artista/Título.mid" do índice (ver lakh.index)
+    methods: str = "melody,all"
+
+
+class XivMidiIn(BaseModel):
+    id: str
+    title: str = ""
+    artist: str = ""
     methods: str = "melody,all"
 
 
@@ -709,6 +716,18 @@ def create_app(data_dir: Path, manager: JobManager | None = None) -> FastAPI:
             raise HTTPException(502, "não consegui baixar a música agora") from None
         title = " - ".join(x for x in (body.artist.strip(), body.title.strip()) if x)
         return notes_batch(data, title[:80] or f"midiworld {body.id}", ".mid", body.methods)
+
+    @app.post("/api/xivmidi/generate")
+    def xivmidi_generate(body: XivMidiIn):
+        """Baixa o .mid do XIVMIDI e gera as variações."""
+        try:
+            data = xivmidi.download(body.id)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar a música agora") from None
+        title = " - ".join(x for x in (body.artist.strip(), body.title.strip()) if x)
+        return notes_batch(data, title[:80] or f"xivmidi {body.id[:8]}", ".mid", body.methods)
 
     @app.get("/api/lakh/search")
     def lakh_search(q: str, page: int = 0):

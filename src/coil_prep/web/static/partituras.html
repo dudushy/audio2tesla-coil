@@ -18,7 +18,7 @@
       <button type="submit" class="primary-inline">Buscar</button>
     </div>
     <div class="toolbar" id="all-chips" aria-label="Sugestões"></div>
-    <p class="muted" style="margin:4px 0 0">Procura de uma vez em MIDIs (Lakh, MIDIWorld, BitMidi), partituras clássicas (Mutopia) e músicas de Minecraft (MC Utils, Note Block World). ▶ baixa e gera as variações; ↗ abre o site quando ele não permite baixar automaticamente.</p>
+    <p class="muted" style="margin:4px 0 0">Procura de uma vez em MIDIs (Lakh, MIDIWorld, XIVMIDI, MIDIsite, BitMidi), partituras clássicas (Mutopia) e músicas de Minecraft (MC Utils, Note Block World). ▶ baixa e gera as variações; ↗ abre o site quando ele não permite baixar automaticamente.</p>
   </form>
   <div id="all-results" aria-live="polite"></div>
 
@@ -418,7 +418,7 @@ async function searchAll(q) {
   const box = $("all-results");
   box.textContent = "";
   const wait = el("p", "muted");
-  wait.append(el("span", "spin"), document.createTextNode("Buscando em 6 acervos..."));
+  wait.append(el("span", "spin"), document.createTextNode("Buscando em 8 acervos..."));
   box.appendChild(wait);
   try {
     const data = await getJSON(`/api/library/search?q=${encodeURIComponent(q)}`);
