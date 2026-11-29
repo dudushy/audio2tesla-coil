@@ -9,7 +9,7 @@ sem derrubar as outras. Todos os resultados vêm no mesmo formato, com a origem 
 
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from . import bitmidi, lakh, midiworld, nbssongs, noteblockworld, scores, xivmidi
+from . import bitmidi, lakh, midisite, midiworld, nbssongs, noteblockworld, scores, xivmidi
 
 TIMEOUT = 20.0  # s por busca; o resto da página não espera uma fonte lenta
 
@@ -32,6 +32,13 @@ SOURCES = {
         "about": "~4 mil arranjos solo (1 voz) de pop, anime e jogos feitos por fãs para os bardos "
         "do FFXIV. Sem licença declarada: uso pessoal.",
         "url": "https://xivmidi.com/files?bandsize=1",
+    },
+    "midisite": {
+        "label": "MIDIsite",
+        "kind": "MIDI",
+        "about": "Meta-busca com ~1,5 milhão de MIDIs em sites de terceiros. O app só mostra o "
+        "link: abra a página, baixe o .mid e envie em Gerar.",
+        "url": "https://www.midisite.co.uk/",
     },
     "mcutils": {
         "label": "MC Utils",
@@ -123,6 +130,20 @@ def _xivmidi(q: str, page: int) -> dict:
         for s in r["results"]
     ]
     return {"results": items, "total": None, "has_next": r["has_next"]}
+
+
+def _midisite(q: str, page: int) -> dict:
+    r = midisite.search(q, page)
+    items = [
+        {
+            "title": s["title"],
+            "subtitle": s["host"],
+            "detail": s["file"],
+            "action": {"type": "link", "url": s["url"]},
+        }
+        for s in r["results"]
+    ]
+    return {"results": items, "total": r["total"], "has_next": r["has_next"]}
 
 
 def _mcutils(q: str, page: int) -> dict:
@@ -225,6 +246,7 @@ PROVIDERS = {
     "lakh": _lakh,
     "midiworld": _midiworld,
     "xivmidi": _xivmidi,
+    "midisite": _midisite,
     "mcutils": _mcutils,
     "noteblockworld": _noteblockworld,
     "mutopia": _mutopia,

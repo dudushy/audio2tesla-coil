@@ -3,7 +3,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from coil_prep import library, midiworld, noteblockworld, xivmidi
+from coil_prep import library, midisite, midiworld, noteblockworld, xivmidi
 from coil_prep.web.app import create_app
 from tests.test_web import midi_bytes, wait_done
 
@@ -206,3 +206,38 @@ def test_xivmidi_generate_endpoint(monkeypatch, tmp_path):
     assert r.status_code == 200, r.text
     assert wait_done(client, r.json()["jobs"][0]["id"])["status"] == "done"
     assert client.post("/api/xivmidi/generate", json={"id": "x"}).status_code == 422
+
+
+MIDISITE_PAGE = (
+    '<p class="m1">Results <b>1</b> to <b>10</b> out of <b>343</b></p>'
+    '<p class="m2">Find sheet music for <a href="https://www.sheetmusicdirect.com/Search.aspx?'
+    'query=zelda&amp;affiliate=67601">zelda</a></p>'
+    '<p><b><a href="https://bitmidi.com/zelda-shop-mid">Download Zelda &amp; Link - Shop</a></b>'
+    "<br />101405.mid<br />Zelda Shop.mid \u2014 Free MIDI \u2014 BitMidi</p>"
+)
+
+
+def test_midisite_parse_only_result_rows_and_paginates():
+    r = midisite.parse_search(MIDISITE_PAGE, 0)
+    assert r["total"] == 343 and r["has_next"]
+    assert r["results"] == [
+        {
+            "url": "https://bitmidi.com/zelda-shop-mid",
+            "title": "Zelda & Link - Shop",
+            "file": "101405.mid",
+            "host": "bitmidi.com",
+        }
+    ]
+    assert not midisite.parse_search(MIDISITE_PAGE, 340)["has_next"]
+
+
+def test_midisite_search_url_and_link_action(monkeypatch):
+    urls = []
+    monkeypatch.setattr(midisite, "_get", lambda url: urls.append(url) or MIDISITE_PAGE.encode())
+    midisite._cache.clear()
+    r = library._midisite("the legend of zelda", 2)
+    assert urls == ["https://www.midisite.co.uk/?mode=search&t=the+legend+of+zelda&m=0&x=10&s=20"]
+    assert r["results"][0]["action"] == {
+        "type": "link",
+        "url": "https://bitmidi.com/zelda-shop-mid",
+    }
