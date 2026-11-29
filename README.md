@@ -45,7 +45,7 @@ Abra `https://<IP>:1337` e aceite o aviso do certificado autoassinado (**Avança
 - **Atualizar:** no Portainer, **Editor → Update the stack** com **Re-pull image**; no terminal, `docker compose -f docker-compose.portainer.yml pull` e depois `up -d`.
 - A API não tem autenticação: use só em rede confiável.
 
-**Publicar uma versão (mantenedor):** `git tag v0.1.0 && git push origin v0.1.0`, ou **Actions → Docker → Run workflow** para atualizar só `latest` e `lite` (traz o yt-dlp mais novo). Na primeira publicação, mude a visibilidade do pacote para **Public** em **Packages → audio2tesla-coil → Package settings**.
+**Publicar uma versão (mantenedor):** mude `version` no `pyproject.toml` (e `__version__` em `src/coil_prep/__init__.py`, que um teste confere) e faça o merge na main: o workflow Docker publica `X.Y.Z`, `X.Y.Z-lite`, `latest` e `lite` e cria a tag `vX.Y.Z` sozinho. Ou **Actions → Docker → Run workflow** para atualizar só `latest` e `lite` (traz o yt-dlp mais novo). Na primeira publicação, mude a visibilidade do pacote para **Public** em **Packages → audio2tesla-coil → Package settings**.
 
 ## Como usar (compilando do código)
 

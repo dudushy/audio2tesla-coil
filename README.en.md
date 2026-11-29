@@ -39,7 +39,7 @@ Open `https://<IP>:1337` and accept the self-signed certificate warning.
 - **Update:** in Portainer, **Editor → Update the stack** with **Re-pull image**; in a terminal, `docker compose -f docker-compose.portainer.yml pull`, then `up -d`.
 - The API has no authentication: trusted networks only.
 
-**Publishing a release (maintainer):** `git tag v0.1.0 && git push origin v0.1.0`, or **Actions → Docker → Run workflow** to refresh only `latest` and `lite` (picks up the newest yt-dlp). After the first publish, set the package visibility to **Public** under **Packages → audio2tesla-coil → Package settings**.
+**Publishing a release (maintainer):** change `version` in `pyproject.toml` (and `__version__` in `src/coil_prep/__init__.py`, which a test checks) and merge to main: the Docker workflow publishes `X.Y.Z`, `X.Y.Z-lite`, `latest` and `lite` and creates the `vX.Y.Z` tag itself. Or **Actions → Docker → Run workflow** to refresh only `latest` and `lite` (picks up the newest yt-dlp). After the first publish, set the package visibility to **Public** under **Packages → audio2tesla-coil → Package settings**.
 
 ## Usage (building from source)
 

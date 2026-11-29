@@ -1,8 +1,13 @@
 name: Docker
 # Publica no GHCR as tags `latest` (completa) e `lite` (sem PyTorch), para amd64 e arm64.
-# Roda ao enviar uma tag vX.Y.Z (publica também X.Y.Z e X.Y.Z-lite) ou manualmente.
+# Roda quando:
+# - a `version` do pyproject.toml muda na main (bump): publica X.Y.Z e X.Y.Z-lite e cria a tag vX.Y.Z;
+# - uma tag vX.Y.Z é enviada à mão: publica as mesmas tags;
+# - é disparado manualmente: atualiza só `latest` e `lite` (traz o yt-dlp mais novo).
 on:
   push:
+    branches: [main]
+    paths: [pyproject.toml]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -14,7 +19,40 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.v.outputs.publish }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: v
+        run: |
+          current() { sed -n 's/^version = "\(.*\)"/\1/p' | head -1; }
+          publish=false version=
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            publish=true version=${GITHUB_REF_NAME#v}
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            publish=true
+          else
+            new=$(current < pyproject.toml)
+            old=$(git show HEAD^:pyproject.toml 2>/dev/null | current || true)
+            if [ -n "$new" ] && [ "$new" != "$old" ] \
+              && ! git ls-remote --exit-code --tags origin "refs/tags/v$new" >/dev/null; then
+              publish=true version=$new
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish version=$version"
+
   build:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -51,10 +89,13 @@ jobs:
             org.opencontainers.image.licenses=MIT
 
   manifest:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-24.04
     permissions:
+      contents: write
       packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -72,9 +113,16 @@ jobs:
               "$IMAGE:$variant-amd64" "$IMAGE:$variant-arm64"
           }
           full=(latest) lite=(lite)
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version=${GITHUB_REF_NAME#v}
-            full+=("$version") lite+=("$version-lite")
+          if [ -n "$VERSION" ]; then
+            full+=("$VERSION") lite+=("$VERSION-lite")
           fi
           publish full "${full[@]}"
           publish lite "${lite[@]}"
+      # só no bump: uma tag enviada à mão já existe, e o GITHUB_TOKEN não dispara outro workflow
+      - name: Cria a tag da versão
+        if: github.ref_type == 'branch' && env.VERSION != ''
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
