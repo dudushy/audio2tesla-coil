@@ -141,6 +141,21 @@ Extras: `[midi]` (Basic Pitch com TensorFlow; fixa `numpy<2` e `setuptools<81`),
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), download de áudio
 - [midi2tesla](https://github.com/yspacedev/midi2tesla): referência de ideia, nenhum código foi reutilizado
 
+## Licenças de terceiros
+
+O código do projeto é MIT. A imagem e os modelos usam componentes de terceiros; confira antes de redistribuir. Os pesos **não vão dentro da imagem**: cada um é baixado na primeira vez que é usado, para o volume `/cache`. Verificado em 30/11/2026, exceto onde indicado.
+
+| Componente | Onde entra | Licença | Observação |
+|---|---|---|---|
+| Demucs (fork `adefossez`, 4.1.0) | stems (`demucs`, `demucs_hq`, piano, guitarra) | MIT | no aarch64 fica a 4.0.1 (o `sphn` da 4.1 não tem wheel) |
+| Basic Pitch | áudio → notas | Apache-2.0 | modelo ONNX vem no pacote |
+| `audio-separator` + Mel-Band RoFormer (Kimberley Jensen) | stem de voz (`roformer`) | código MIT; **pesos: não verificado** | baixados do release do `python-audio-separator`. Pesquisa externa diz que o autor relicenciou de GPL-3.0 para MIT em 22/04/2026, mas um wrapper ainda rotula CC-BY-NC-SA-4.0. Confirme no model card antes de redistribuir a imagem com esse stem |
+| RMVPE (ONNX de `lj1995/VoiceConversionWebUI`) | forma `vocalpitch` | código Apache-2.0; **pesos: não verificado** | repositório do RVC, sem licença declarada no arquivo do modelo |
+| `mt3-infer` + YourMT3+ | forma `mt3` (imagem full) | wrapper MIT; **ambíguo** | o repositório original do YourMT3 declara GPL-3.0, mas os arquivos copiados para o `mt3-infer` trazem cabeçalho Apache-2.0. Desligue com `--build-arg WITH_MT3=0` se isso for um problema para você. Os dados de treino incluem MAESTRO (não comercial) |
+| yt-dlp | download | Unlicense | veja o aviso sobre os termos do YouTube acima |
+
+Modelos avaliados e **não** usados por causa da licença: MuScriptor e SOME (pesos CC BY-NC), Essentia/Melodia (AGPL-3.0), PESTO (LGPL-3.0), FTANet (sem licença).
+
 ## Licença
 
 [MIT](LICENSE)
