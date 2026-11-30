@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "coil-prep"
-version = "0.2.0"
+version = "0.2.1"
 description = "Prepara áudio para tocar em plasma speaker / mini bobina de Tesla musical"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,7 +14,7 @@ dependencies = ["numpy", "mido", "yt-dlp[default]", "fastapi", "uvicorn", "pytho
 [project.optional-dependencies]
 # Linux ARM (Raspberry Pi): o demucs 4.1 depende do `sphn`, que não tem wheel aarch64; a 4.0.1 não usa
 separate = [
-  "demucs; platform_machine != 'aarch64'",
+  "demucs>=4.1.0; platform_machine != 'aarch64'",
   "demucs==4.0.1; platform_machine == 'aarch64'",
 ]
 # áudio -> notas; no Linux exige Python 3.10 ou 3.11. numpy<2 (TensorFlow) e setuptools<81 (resampy usa pkg_resources)

@@ -79,4 +79,6 @@ python -m coil_prep.evaluate expected.mp3 generated.wav   # playability gate + n
 COIL_DATA=./data uvicorn coil_prep.web.app:create_default_app --factory --reload
 ```
 
+Third-party licenses (model weights are downloaded on first use, not baked into the image) are listed in the [Portuguese README](README.md#licenças-de-terceiros): the Mel-Band RoFormer and RMVPE weights are unverified, and YourMT3 via `mt3-infer` is ambiguous (GPL-3.0 upstream repo vs Apache-2.0 headers); build with `--build-arg WITH_MT3=0` to leave it out.
+
 Credits: [Demucs](https://github.com/adefossez/demucs) (MIT), [Basic Pitch](https://github.com/spotify/basic-pitch) (Apache-2.0), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense). License: [MIT](LICENSE).
