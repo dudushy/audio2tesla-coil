@@ -14,11 +14,11 @@
   <form id="all" class="card search-all" role="search">
     <label for="all-q">Buscar em todos os acervos</label>
     <div class="row">
-      <input id="all-q" type="search" placeholder="música, artista, jogo ou compositor" autocomplete="off" style="flex:3">
+      <input id="all-q" type="search" placeholder="música, artista, jogo, compositor ou emoção" autocomplete="off" style="flex:3">
       <button type="submit" class="primary-inline">Buscar</button>
     </div>
     <div class="toolbar" id="all-chips" aria-label="Sugestões"></div>
-    <p class="muted" style="margin:4px 0 0">Procura de uma vez em MIDIs (Lakh, MIDIWorld, XIVMIDI, MIDIsite, BitMidi), partituras clássicas (Mutopia) e músicas de Minecraft (MC Utils, Note Block World). ▶ baixa e gera as variações; ↗ abre o site quando ele não permite baixar automaticamente.</p>
+    <p class="muted" style="margin:4px 0 0">Procura de uma vez em MIDIs (Lakh, MIDIWorld, XIVMIDI, MIDIsite, BitMidi, VGMusic, Bach Central, Midikaos), partituras clássicas (Mutopia), músicas de Minecraft (MC Utils, Note Block World) e progressões de acordes em arpejo (Free MIDI Chords: busque por emoção, graus ou tom, como <em>Am triste</em> ou <em>I V vi IV</em>). ▶ baixa e gera as variações; ↗ abre o site quando ele não permite baixar automaticamente.</p>
   </form>
   <div id="all-results" aria-live="polite"></div>
 
@@ -418,7 +418,7 @@ async function searchAll(q) {
   const box = $("all-results");
   box.textContent = "";
   const wait = el("p", "muted");
-  wait.append(el("span", "spin"), document.createTextNode("Buscando em 8 acervos..."));
+  wait.append(el("span", "spin"), document.createTextNode("Buscando em 10 acervos..."));
   box.appendChild(wait);
   try {
     const data = await getJSON(`/api/library/search?q=${encodeURIComponent(q)}`);

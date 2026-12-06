@@ -16,7 +16,18 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import bitmidi, feedback, lakh, library, midiworld, nbssongs, recording, scores, xivmidi
+from .. import (
+    bitmidi,
+    chordpacks,
+    feedback,
+    lakh,
+    library,
+    midiworld,
+    nbssongs,
+    recording,
+    scores,
+    xivmidi,
+)
 from .. import notes as notes_mod
 from ..calibrate import write_mono_wav
 from ..fetch import is_url
@@ -161,6 +172,13 @@ class XivMidiIn(BaseModel):
     id: str
     title: str = ""
     artist: str = ""
+    methods: str = "melody,all"
+
+
+class ChordsIn(BaseModel):
+    id: str  # "modo:índice" (ver chordpacks.catalog)
+    key: str = "C"
+    style: str = "arpeggio"  # ou "root"
     methods: str = "melody,all"
 
 
@@ -728,6 +746,16 @@ def create_app(data_dir: Path, manager: JobManager | None = None) -> FastAPI:
             raise HTTPException(502, "não consegui baixar a música agora") from None
         title = " - ".join(x for x in (body.artist.strip(), body.title.strip()) if x)
         return notes_batch(data, title[:80] or f"xivmidi {body.id[:8]}", ".mid", body.methods)
+
+    @app.post("/api/chords/generate")
+    def chords_generate(body: ChordsIn):
+        """Monta a progressão do free-midi-chords como melodia de 1 voz e gera as variações."""
+        try:
+            p = chordpacks.get(body.id)
+            data = chordpacks.midi_bytes(body.id, body.key, body.style)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return notes_batch(data, chordpacks.title(p, body.key, body.style), ".mid", body.methods)
 
     @app.get("/api/lakh/search")
     def lakh_search(q: str, page: int = 0):
