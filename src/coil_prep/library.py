@@ -9,7 +9,18 @@ sem derrubar as outras. Todos os resultados vêm no mesmo formato, com a origem 
 
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from . import bitmidi, lakh, midisite, midiworld, nbssongs, noteblockworld, scores, xivmidi
+from . import (
+    bitmidi,
+    chordpacks,
+    lakh,
+    midisite,
+    midiworld,
+    nbssongs,
+    noteblockworld,
+    scores,
+    sitelinks,
+    xivmidi,
+)
 
 TIMEOUT = 20.0  # s por busca; o resto da página não espera uma fonte lenta
 
@@ -58,6 +69,22 @@ SOURCES = {
         "kind": "Partitura (MIDI)",
         "about": "Partituras clássicas em domínio público e Creative Commons, com o MIDI delas.",
         "url": "https://www.mutopiaproject.org/",
+    },
+    "chords": {
+        "label": "Free MIDI Chords",
+        "kind": "Progressão de acordes",
+        "about": "194 progressões de acordes (MIT, Ludovic Drolez) tocadas como arpejo de 1 voz. "
+        "Busque por emoção (triste, alegre...), graus (I V vi IV) e tom (Am, G); "
+        'acrescente "raiz" para só a nota raiz.',
+        "url": "https://github.com/ldrolez/free-midi-chords",
+    },
+    "sitelinks": {
+        "label": "Outros sites de MIDI",
+        "kind": "MIDI",
+        "about": "VGMusic (jogos), Bach Central e Midikaos (música do mundo): sites sem busca "
+        "nem download automático. O app abre uma pesquisa na web em cada um; baixe o .mid e "
+        "envie em Gerar.",
+        "url": "https://github.com/albertmeronyo/awesome-midi-sources",
     },
     "bitmidi": {
         "label": "BitMidi",
@@ -228,6 +255,37 @@ def _mutopia(q: str, page: int) -> dict:
     return {"results": items, "total": None, "has_next": r["has_next"]}
 
 
+def _chords(q: str, page: int) -> dict:
+    r = chordpacks.search(q, page)
+    items = [
+        {
+            "title": chordpacks.title(p, p["key"], p["style"]),
+            "subtitle": ", ".join(chordpacks.MOODS.get(t, t) for t in p["tags"]),
+            "detail": chordpacks.MODES[p["mode"]][0] + (" · nova" if p["new"] else ""),
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/chords/generate",
+                "body": {"id": p["id"], "key": p["key"], "style": p["style"]},
+            },
+        }
+        for p in r["results"]
+    ]
+    return {"results": items, "total": r["total"], "has_next": r["has_next"]}
+
+
+def _sitelinks(q: str, page: int) -> dict:
+    items = [
+        {
+            "title": f"Pesquisar no {s['name']}",
+            "subtitle": s["about"],
+            "detail": "pesquisa na web restrita ao site",
+            "action": {"type": "link", "url": s["url"]},
+        }
+        for s in (sitelinks.links(q) if page == 0 else [])
+    ]
+    return {"results": items, "total": len(items), "has_next": False}
+
+
 def _bitmidi(q: str, page: int) -> dict:
     r = bitmidi.search(q, page)
     items = [
@@ -250,6 +308,8 @@ PROVIDERS = {
     "mcutils": _mcutils,
     "noteblockworld": _noteblockworld,
     "mutopia": _mutopia,
+    "chords": _chords,
+    "sitelinks": _sitelinks,
     "bitmidi": _bitmidi,
 }
 _pool = ThreadPoolExecutor(max_workers=len(PROVIDERS), thread_name_prefix="busca")
