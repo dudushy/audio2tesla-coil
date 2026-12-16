@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>coil-prep</title>
+    <base href="/" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="description" content="Transforma músicas em onda quadrada para a bobina de Tesla musical." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Aplica o tema salvo antes do primeiro paint (mesmo script da @shyland-dev/ui). -->
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('coil.theme');
+          if (mode !== 'light' && mode !== 'system') mode = 'dark';
+          var light =
+            mode === 'light' ||
+            (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+          document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+          document.documentElement.setAttribute('data-theme-mode', mode);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <coil-root></coil-root>
+    <noscript>O coil-prep precisa de JavaScript para funcionar.</noscript>
+  </body>
+</html>

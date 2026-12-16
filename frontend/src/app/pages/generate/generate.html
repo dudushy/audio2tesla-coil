@@ -1,0 +1,264 @@
+<div class="page shy-container shy-stack">
+  <h1 class="shy-h2">Gerar melodia para a bobina</h1>
+
+  @if (batchId()) {
+    <div>
+      <button
+        shyButton
+        type="button"
+        variant="outline"
+        [attr.aria-expanded]="showForm()"
+        aria-controls="new-form"
+        (click)="showForm.set(!showForm())"
+      >
+        <shy-icon slot="start" name="plus-lg" />{{ showForm() ? 'Fechar nova geração' : 'Nova geração' }}
+      </button>
+    </div>
+  }
+
+  <form id="new-form" [hidden]="!showForm()" novalidate (ngSubmit)="submit()">
+    <div class="columns">
+      <shy-card>
+        <section class="shy-stack block" aria-labelledby="h-source">
+          <h2 id="h-source" class="shy-h4">1. De onde vem a música?</h2>
+          <shy-tabs label="Fonte" [value]="source()" (valueChange)="source.set($any($event))">
+            <shy-tab value="url" label="Link">
+              <div class="panel">
+                <shy-form-field label="Link do vídeo" hint="YouTube e outros sites de vídeo">
+                  <input
+                    shyInput
+                    type="url"
+                    name="url"
+                    inputmode="url"
+                    autocomplete="off"
+                    placeholder="https://www.youtube.com/watch?v=…"
+                    [(ngModel)]="url"
+                  />
+                </shy-form-field>
+              </div>
+            </shy-tab>
+
+            <shy-tab value="file" label="Arquivo">
+              <div class="panel shy-stack">
+                <shy-form-field label="Arquivo de áudio, .mid ou .nbs do Minecraft" hint="Até 100 MB">
+                  <shy-file-dropzone
+                    accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.mid,.midi,.nbs,.opus,.webm"
+                    prompt="Toque para escolher ou arraste o arquivo até aqui"
+                    removeLabel="Remover"
+                    [maxSize]="maxFile"
+                    [(files)]="files"
+                    (rejected)="onRejected($event)"
+                  />
+                </shy-form-field>
+                <shy-accordion>
+                  <shy-accordion-item label="Buscar MIDI no BitMidi">
+                    <coil-catalog-search
+                      label="Buscar no BitMidi"
+                      placeholder="ex.: mario"
+                      hint="O app não baixa os arquivos por você: abra a página, baixe o .mid e escolha-o acima."
+                      [fetch]="searchBitmidi"
+                    />
+                  </shy-accordion-item>
+                </shy-accordion>
+              </div>
+            </shy-tab>
+
+            <shy-tab value="mic" label="Gravar">
+              <div class="panel shy-stack">
+                <shy-radio-group
+                  label="O que você vai gravar"
+                  orientation="horizontal"
+                  [value]="kind()"
+                  (valueChange)="kind.set($any($event))"
+                >
+                  <shy-radio value="hum">Cantarolar ou assobiar</shy-radio>
+                  <shy-radio value="music">Música tocando</shy-radio>
+                </shy-radio-group>
+                @if (canRecord) {
+                  <button
+                    shyButton
+                    type="button"
+                    size="lg"
+                    class="rec"
+                    [block]="true"
+                    [variant]="mic.recording() ? 'solid' : 'outline'"
+                    [intent]="mic.recording() ? 'danger' : 'primary'"
+                    (click)="toggleRecording()"
+                  >
+                    <shy-icon slot="start" [name]="mic.recording() ? 'stop-fill' : 'mic'" />
+                    {{ mic.recording() ? 'Parar' : mic.file() ? 'Gravar de novo' : 'Gravar' }}
+                  </button>
+                  <div class="meter" aria-hidden="true"><span [style.width.%]="mic.level()"></span></div>
+                } @else {
+                  @if (secureUrl) {
+                    <p><a [href]="secureUrl">Abrir a versão segura (https) para gravar aqui na página</a></p>
+                  }
+                  <label for="mic-file">Gravar com o aparelho ou escolher um áudio</label>
+                  <input
+                    #micFile
+                    id="mic-file"
+                    type="file"
+                    accept="audio/*"
+                    capture
+                    (change)="mic.setFile(micFile.files?.[0] ?? null)"
+                  />
+                }
+                <p class="muted small" [attr.role]="mic.recording() ? null : 'status'">{{ mic.message() }}</p>
+                @if (mic.preview(); as src) {
+                  <audio coilSole controls aria-label="Sua gravação" [src]="src"></audio>
+                }
+              </div>
+            </shy-tab>
+          </shy-tabs>
+        </section>
+      </shy-card>
+
+      <shy-card>
+        <section class="shy-stack block" aria-labelledby="h-lead">
+          <h2 id="h-lead" class="shy-h4">2. Quem faz a melodia?</h2>
+          @if (showPresets()) {
+            <shy-radio-group
+              label="Quem faz a melodia?"
+              [value]="preset()"
+              (valueChange)="preset.set($any($event))"
+            >
+              @for (o of presetOptions; track o.value) {
+                <shy-radio [value]="o.value">
+                  <span class="option"><b>{{ o.title }}</b><small>{{ o.about }}</small></span>
+                </shy-radio>
+              }
+              @if (custom()) {
+                <shy-radio value="custom">
+                  <span class="option"
+                    ><b>Personalizado</b><small>o que está marcado nas opções avançadas</small></span
+                  >
+                </shy-radio>
+              }
+            </shy-radio-group>
+          } @else {
+            <p class="muted">
+              {{
+                notesFile()
+                  ? 'O arquivo já traz as notas: o app gera uma versão com a melodia e outra com todas as trilhas.'
+                  : 'Sua voz faz a melodia, na afinação em que você cantar.'
+              }}
+            </p>
+          }
+          <button
+            shyButton
+            type="submit"
+            size="lg"
+            [block]="true"
+            [loading]="sending()"
+            [disabled]="mic.recording()"
+          >
+            {{ count() > 1 ? 'Gerar ' + count() + ' variações' : 'Gerar' }}
+          </button>
+          <p class="muted small">
+            Comece com o <strong>volume baixo</strong>. Use só conteúdo que você tem direito de usar. Separar a
+            voz ou os instrumentos leva alguns minutos.
+          </p>
+        </section>
+      </shy-card>
+    </div>
+
+    <shy-card class="advanced">
+      <shy-accordion>
+        <shy-accordion-item label="Opções avançadas e trecho" [level]="2">
+          <div class="groups">
+            <fieldset>
+              <legend>Formas de conversão (marque várias para comparar)</legend>
+              @for (o of methodOptions; track o.value) {
+                <shy-checkbox
+                  [checked]="has('methods', o.value)"
+                  (checkedChange)="toggle('methods', o.value, $event)"
+                >
+                  <span class="option"><b>{{ o.title }}</b><small>{{ o.about }}</small></span>
+                </shy-checkbox>
+              }
+            </fieldset>
+            <fieldset>
+              <legend>Partes da música (só áudio)</legend>
+              @for (o of stemOptions; track o.value) {
+                <shy-checkbox
+                  [checked]="has('stems', o.value)"
+                  (checkedChange)="toggle('stems', o.value, $event)"
+                >
+                  <span class="option"
+                    ><b>{{ o.title }}</b>
+                    @if (o.about) {
+                      <small>{{ o.about }}</small>
+                    }
+                  </span>
+                </shy-checkbox>
+              }
+            </fieldset>
+            <fieldset>
+              <legend>Separador das partes</legend>
+              @for (o of separatorOptions; track o.value) {
+                <shy-checkbox
+                  [checked]="has('separators', o.value)"
+                  (checkedChange)="toggle('separators', o.value, $event)"
+                >
+                  <span class="option"><b>{{ o.title }}</b><small>{{ o.about }}</small></span>
+                </shy-checkbox>
+              }
+              <p class="small">
+                Piano e guitarra usam sempre o Demucs de 6 partes (a separação de piano é a mais fraca).
+              </p>
+            </fieldset>
+            <fieldset>
+              <legend>Trecho (opcional)</legend>
+              <div class="times">
+                <shy-form-field label="Início">
+                  <input shyInput name="start" autocomplete="off" placeholder="ex.: 0:30" [(ngModel)]="start" />
+                </shy-form-field>
+                <shy-form-field label="Fim">
+                  <input shyInput name="end" autocomplete="off" placeholder="ex.: 1:45" [(ngModel)]="end" />
+                </shy-form-field>
+              </div>
+              <p class="small">
+                Cada parte marcada é gerada em cada forma de conversão marcada. Em .mid e .nbs não há partes:
+                "Transcrição" usa as trilhas automáticas.
+              </p>
+            </fieldset>
+          </div>
+        </shy-accordion-item>
+      </shy-accordion>
+    </shy-card>
+  </form>
+
+  <coil-status [message]="status()" />
+
+  @if (batchId()) {
+    <section class="shy-stack block" aria-labelledby="h-batch">
+      <div class="batch-head">
+        <div>
+          <h2 id="h-batch" class="shy-h3">Variações</h2>
+          <p class="muted source">{{ jobs()[0]?.source }}</p>
+        </div>
+        <div class="shy-cluster">
+          <span class="muted">{{ summary() }}</span>
+          @if (waiting()) {
+            <button shyButton type="button" size="sm" variant="outline" intent="danger" (click)="cancel()">
+              Cancelar o que falta
+            </button>
+          }
+        </div>
+      </div>
+      <div class="shy-grid cards">
+        @for (job of jobs(); track job.id) {
+          <coil-variation-card
+            [job]="job"
+            [suggested]="!!suggestion() && job.stem === suggestion()"
+            [tags]="state()?.tags ?? []"
+            (rated)="refreshState()"
+          />
+        }
+      </div>
+      <p class="muted small">
+        Ouça cada uma, avalie e abra a melhor no editor. As avaliações ensinam o app a sugerir o melhor som.
+      </p>
+    </section>
+  }
+</div>

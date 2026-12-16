@@ -1,0 +1,139 @@
+/** Formatos da API do servidor (FastAPI, `src/coil_prep/web/app.py`). */
+export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'canceled';
+
+export interface Scores {
+  total: number;
+  note: number;
+  onset: number;
+  envelope: number;
+  brightness: number | null;
+}
+
+export interface StylePreset {
+  id: string;
+  label: string;
+  duty: number;
+  gate: number;
+  scores: Scores | null;
+}
+
+export interface MidiPart {
+  id: number;
+  name: string;
+  notes: number;
+  lo: number;
+  hi: number;
+  used: number;
+}
+
+export interface JobResult {
+  min_hz: number;
+  max_hz: number;
+  notes: number;
+  segments: number;
+  overlap: number;
+  overlap_warning: boolean;
+  shift: number;
+  out_of_range: number;
+  median_note_ms: number;
+  moved: number;
+  moved_warning: boolean;
+  range_warning: boolean;
+  fast_warning: boolean;
+  peak_db: number;
+  ok: boolean;
+  has_original: boolean;
+  parts: MidiPart[];
+  part: number | null;
+  style: string;
+  fidelity: { presets?: StylePreset[] } | null;
+  lead: 'voice' | 'instrument' | '';
+  bpm: number | null;
+}
+
+export interface Job {
+  id: string;
+  status: JobStatus;
+  message: string;
+  error: string | null;
+  batch: string | null;
+  variant: string;
+  source: string;
+  stem: string;
+  result?: JobResult;
+}
+
+export interface Batch {
+  id: string;
+  jobs: Job[];
+}
+
+export interface Profile {
+  min_hz: number;
+  max_hz: number;
+  notes?: number[];
+}
+
+export interface AppState {
+  tags: string[];
+  suggestion: string | null;
+  ratings: number;
+  profile: Profile | null;
+  /** Menor e maior nota MIDI testadas na calibragem. */
+  coil_notes: [number, number];
+  peak_db: number;
+}
+
+/** Nota em segundos e número MIDI; `id` de texto = criada na tela, ainda sem id do servidor. */
+export interface Note {
+  id: number | string | null;
+  start: number;
+  end: number;
+  pitch: number;
+}
+
+export interface NotesPayload {
+  notes: Note[];
+  generated: Note[];
+  min_pitch: number;
+  max_pitch: number;
+  min_hz: number;
+  max_hz: number;
+  peak_db: number;
+}
+
+export type LibraryAction =
+  | { type: 'unavailable'; reason: string }
+  | { type: 'link'; url: string }
+  | { type: 'movements'; file: string }
+  | { type: 'generate'; endpoint: string; body: unknown };
+
+export interface LibraryItem {
+  title: string;
+  subtitle?: string;
+  detail?: string;
+  action: LibraryAction;
+}
+
+export interface LibrarySource {
+  id: string;
+  label: string;
+  kind: string;
+  url: string;
+  about: string;
+  results: LibraryItem[];
+  total?: number | null;
+  has_next?: boolean;
+  error?: string | null;
+}
+
+export interface Piece {
+  file: string;
+  title: string;
+  composer?: string;
+  opus?: string;
+  instrument?: string;
+  license?: string;
+  url?: string;
+  part?: number;
+}

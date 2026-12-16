@@ -1,3 +1,12 @@
+# Frontend Angular. $BUILDPLATFORM: o resultado é só HTML/JS/CSS, igual em qualquer arquitetura.
+FROM --platform=$BUILDPLATFORM node:26-slim AS frontend
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY frontend ./
+# a saída vai para /app/src/coil_prep/web/static (outputPath do angular.json)
+RUN npm run build
+
 FROM python:3.11-slim
 
 RUN apt-get update \
@@ -11,7 +20,7 @@ WORKDIR /app
 
 # A ordem das layers importa: o Docker reaproveita uma layer só se ela e todas as anteriores
 # não mudaram. Por isso as dependências pesadas ficam ANTES do código-fonte; editar algo em src/
-# só refaz as duas últimas linhas (segundos). O cache do pip (--mount) sobrevive mesmo quando uma
+# só refaz as últimas linhas (segundos). O cache do pip (--mount) sobrevive mesmo quando uma
 # layer é invalidada, então um rebuild das deps reaproveita os downloads.
 #
 # Opções de build (veja o README):
@@ -64,6 +73,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # 3) Código do projeto: leve, as dependências já estão instaladas.
 COPY README.md ./
 COPY src ./src
+COPY --from=frontend /app/src/coil_prep/web/static ./src/coil_prep/web/static
 RUN pip install --no-deps .
 
 # dados (entrada, stems, saída, device.json) e cache dos pesos do Demucs ficam em volumes

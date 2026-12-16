@@ -1,0 +1,108 @@
+// Tokens, fontes, base e utilitários da @shyland-dev/ui (tema escuro por padrão).
+@use '@shyland-dev/ui/styles/global';
+@use 'coil' as *;
+
+// Página: coluna central com o espaço padrão entre blocos. Complementa .shy-container e .shy-stack.
+.page {
+  --shy-stack-gap: var(--shy-space-8);
+
+  padding-bottom: calc(var(--shy-responsive-unit) * 12);
+
+  &--narrow {
+    --shy-container-max: calc(var(--shy-responsive-unit) * 280);
+  }
+
+  // grid/flex não deixa o conteúdo largo empurrar a página
+  > * {
+    min-width: 0;
+  }
+}
+
+// Título da página recebe o foco ao trocar de tela (leitor de tela lê onde está); não é um controle.
+h1:focus {
+  outline-style: none;
+}
+
+.muted {
+  color: var(--shy-color-text-muted);
+}
+
+.warn {
+  color: var(--shy-color-warning-text);
+}
+
+.small {
+  font-size: var(--shy-text-sm);
+}
+
+audio {
+  width: 100%;
+}
+
+// Select da mesma altura dos campos e botões; opção longa corta com reticências em vez de alargar a página.
+shy-select {
+  --shy-select-height: var(--shy-size-control-md);
+
+  max-width: 100%;
+
+  shy-form-field & {
+    width: 100%;
+  }
+}
+
+// A aba ativa precisa de 3:1 contra o fundo também no tema escuro, e a linha perde uma parte no corte da lista.
+shy-tabs {
+  --shy-border-width-strong: calc(var(--shy-responsive-unit) * 2);
+  --shy-tabs-indicator-color: var(--shy-color-primary-text);
+}
+
+// Os checkboxes da lib são absolutos: sem isto, os de um item fechado esticavam a página.
+shy-accordion-item .panel-clip {
+  position: relative;
+}
+
+// Opção com título e explicação curta (radio e checkbox).
+.option {
+  display: flex;
+  flex-direction: column;
+  padding-top: calc(var(--shy-responsive-unit) * 2);
+  padding-bottom: calc(var(--shy-responsive-unit) * 2);
+
+  small {
+    font-size: var(--shy-text-sm);
+    color: var(--shy-color-text-muted);
+  }
+}
+
+// Texto do botão que vira só ícone no celular em pé.
+.long {
+  @include phone {
+    @include sr-only;
+  }
+}
+
+// Campo de busca com o botão ao lado.
+.search-row {
+  display: flex;
+  align-items: flex-start;
+  column-gap: calc(var(--shy-responsive-unit) * 4);
+
+  > shy-form-field {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+  }
+}
+
+// Player fixo da faixa: o foco do teclado não pode ficar embaixo dele.
+html:has(coil-track) {
+  scroll-padding-top: calc(var(--shy-responsive-unit) * 80);
+}
+
+// Barra de abas fixa embaixo no celular em pé.
+html:has(coil-root .tabs) {
+  @include phone {
+    scroll-padding-bottom: calc(var(--shy-responsive-unit) * 40);
+  }
+}

@@ -22,6 +22,12 @@ __pycache__/
 build/
 dist/
 
+# Frontend: dependências e build (gerado em src/coil_prep/web/static/)
+node_modules/
+frontend/.angular/
+frontend/out-tsc/
+src/coil_prep/web/static/
+
 # Perfil local do dispositivo
 device.json
 

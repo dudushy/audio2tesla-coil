@@ -1,0 +1,103 @@
+@use 'coil' as *;
+
+.back {
+  align-self: flex-start;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  row-gap: calc(var(--shy-responsive-unit) * 8);
+  column-gap: calc(var(--shy-responsive-unit) * 8);
+
+  @include wide {
+    grid-template-columns: minmax(0, 1fr) calc(var(--shy-responsive-unit) * 125);
+  }
+}
+
+.main,
+.side,
+.editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  row-gap: calc(var(--shy-responsive-unit) * 8);
+}
+
+.editor {
+  row-gap: calc(var(--shy-responsive-unit) * 5);
+}
+
+.group {
+  --shy-stack-gap: calc(var(--shy-responsive-unit) * 6);
+}
+
+// Sempre à mão enquanto a pessoa edita mais abaixo.
+.player {
+  --shy-card-pad-y: calc(var(--shy-responsive-unit) * 4);
+
+  position: sticky;
+  top: calc(var(--shy-responsive-unit) * 2);
+  z-index: var(--shy-z-sticky);
+}
+
+.flush {
+  --shy-card-pad-y: 0;
+  --shy-card-pad-x: 0;
+}
+
+.warnings {
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-left: calc(var(--shy-responsive-unit) * 8);
+}
+
+.tools,
+.toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: calc(var(--shy-responsive-unit) * 3);
+  column-gap: calc(var(--shy-responsive-unit) * 3);
+}
+
+.toggles {
+  column-gap: calc(var(--shy-responsive-unit) * 10);
+}
+
+.snap {
+  width: calc(var(--shy-responsive-unit) * 72);
+}
+
+canvas {
+  width: 100%;
+  border-top-left-radius: var(--shy-radius-md);
+  border-top-right-radius: var(--shy-radius-md);
+  border-bottom-right-radius: var(--shy-radius-md);
+  border-bottom-left-radius: var(--shy-radius-md);
+  touch-action: none;
+}
+
+// A linha não some sem seleção, para os botões abaixo não pularem.
+.selection {
+  min-height: calc(var(--shy-responsive-unit) * 11);
+}
+
+.help {
+  dt {
+    color: var(--shy-color-text);
+    font-weight: var(--shy-weight-semibold);
+  }
+
+  dd {
+    margin-bottom: calc(var(--shy-responsive-unit) * 5);
+  }
+}
+
+.exports {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  row-gap: calc(var(--shy-responsive-unit) * 4);
+  column-gap: calc(var(--shy-responsive-unit) * 4);
+}

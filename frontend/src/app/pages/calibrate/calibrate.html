@@ -1,0 +1,136 @@
+<div #top class="page page--narrow shy-container shy-stack">
+  <h1 class="shy-h2">Calibrar a bobina</h1>
+  <p class="muted">Calibragem atual: <strong>{{ profileText() }}</strong></p>
+
+  @if (current() === null) {
+    <shy-card>
+      <div class="shy-stack block">
+        <p>
+          Cada nota toca por 2 segundos e você responde se ouviu na bobina. São
+          <strong>{{ total() }}</strong> notas, da mais grave à mais aguda (cerca de 10 minutos, com 3 segundos
+          de pausa entre elas). O som sai <strong>neste aparelho</strong>: use o que está ligado à bobina e
+          comece com o volume <strong>baixo</strong>.
+        </p>
+        <div class="shy-cluster">
+          @if (resumeAt() !== null) {
+            <button shyButton type="button" size="lg" (click)="resume()">Continuar de onde parei</button>
+          }
+          <button
+            shyButton
+            type="button"
+            size="lg"
+            [variant]="resumeAt() === null ? 'solid' : 'outline'"
+            (click)="restart()"
+          >
+            Começar do início
+          </button>
+        </div>
+      </div>
+    </shy-card>
+  } @else {
+    <shy-card>
+      <section class="shy-stack block" aria-label="Teste nota a nota">
+        <shy-progress label="Progresso da calibragem" [value]="index()" [max]="total()" />
+        <div class="now">
+          <p class="muted">Nota {{ index() + 1 }} de {{ total() }}</p>
+          <p class="note">{{ noteName(current()!) }}</p>
+          <p class="muted">{{ frequency() }} Hz</p>
+          <p class="pause muted">{{ pause() }}</p>
+        </div>
+        <h2 class="question shy-h4">Você ouviu essa nota na bobina?</h2>
+        <div class="answers">
+          <!-- aria-disabled (e não disabled): o botão focado não perde o foco a cada pausa -->
+          <button
+            shyButton
+            type="button"
+            size="lg"
+            variant="outline"
+            intent="success"
+            [attr.aria-disabled]="!ready()"
+            (click)="answer(true)"
+          >
+            <shy-icon slot="start" name="check-lg" />Sim, ouvi
+          </button>
+          <button
+            shyButton
+            type="button"
+            size="lg"
+            variant="outline"
+            intent="danger"
+            [attr.aria-disabled]="!ready()"
+            (click)="answer(false)"
+          >
+            <shy-icon slot="start" name="x-lg" />Não ouvi
+          </button>
+        </div>
+        <div class="shy-cluster">
+          <button shyButton type="button" variant="soft" intent="neutral" (click)="repeat()">
+            <shy-icon slot="start" name="arrow-repeat" />Repetir
+          </button>
+          <button shyButton type="button" variant="soft" intent="neutral" [disabled]="index() === 0" (click)="back()">
+            <shy-icon slot="start" name="arrow-left" />Voltar
+          </button>
+          <button shyButton type="button" variant="soft" intent="neutral" (click)="finish()">Terminar aqui</button>
+        </div>
+        <shy-checkbox [checked]="keys()" (checkedChange)="setKeys($event)">
+          Atalhos de teclado: S = sim, N = não, R = repetir
+        </shy-checkbox>
+        <p class="muted small">
+          Se a bobina esquentar, cheirar a queimado, fizer som estranho ou a luz da fonte apagar, desligue da
+          tomada. "Terminar aqui" é para quando daqui para cima não sai mais som: as notas sem resposta contam
+          como não ouvidas.
+        </p>
+      </section>
+    </shy-card>
+  }
+
+  <shy-card>
+    <section #review class="shy-stack block review" tabindex="-1" aria-labelledby="h-review">
+      <h2 id="h-review" class="shy-h4">Notas ouvidas: {{ heardText() }}</h2>
+      <p class="muted">Toque numa nota para ouvir de novo e trocar a resposta.</p>
+      <ul class="legend small" aria-hidden="true">
+        <li><span class="cell yes">C4</span>ouvida</li>
+        <li><span class="cell no">C4</span>não ouvida</li>
+        <li><span class="cell">C4</span>sem resposta</li>
+      </ul>
+      <div class="cells" role="group" aria-label="Notas testadas">
+        @for (cell of cells(); track cell.pitch) {
+          <button
+            type="button"
+            class="cell"
+            [class.yes]="cell.answer === true"
+            [class.no]="cell.answer === false"
+            [class.current]="cell.pitch === current()"
+            [attr.aria-label]="cell.label"
+            (click)="tapNote(cell.pitch)"
+          >
+            {{ noteName(cell.pitch) }}
+          </button>
+        }
+      </div>
+      <button shyButton type="button" size="lg" [block]="true" [disabled]="!canSave()" (click)="save()">
+        Salvar calibragem
+      </button>
+      <p class="muted" role="status">{{ message() }}</p>
+    </section>
+  </shy-card>
+
+  <shy-card class="flush">
+    <shy-accordion>
+      <shy-accordion-item label="Informar a faixa manualmente (Hz)" [level]="2">
+        <form class="shy-stack block" novalidate (ngSubmit)="saveManual()">
+          <div class="range">
+            <shy-form-field label="Menor Hz">
+              <input shyInput type="number" name="min" min="1" step="any" inputmode="decimal" [(ngModel)]="minHz" />
+            </shy-form-field>
+            <shy-form-field label="Maior Hz">
+              <input shyInput type="number" name="max" min="1" step="any" inputmode="decimal" [(ngModel)]="maxHz" />
+            </shy-form-field>
+          </div>
+          <button shyButton type="submit" variant="soft">Salvar faixa</button>
+          <p role="status">{{ manualMessage() }}</p>
+        </form>
+      </shy-accordion-item>
+    </shy-accordion>
+  </shy-card>
+</div>

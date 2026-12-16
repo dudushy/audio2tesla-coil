@@ -1,0 +1,40 @@
+// Recortes de tela do app, sem unidade de comprimento: só a proporção da janela e o tipo de ponteiro.
+
+/// Celular em pé.
+@mixin phone {
+  @media (max-aspect-ratio: 3/5) {
+    @content;
+  }
+}
+
+/// Tablet em pé (entre o celular e as telas largas).
+@mixin tablet {
+  @media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 5/4) {
+    @content;
+  }
+}
+
+/// Celular deitado: quase sem altura, então só o essencial fica na tela.
+@mixin phone-landscape {
+  @media (pointer: coarse) and (min-aspect-ratio: 17/10) {
+    @content;
+  }
+}
+
+/// Telas largas (duas colunas).
+@mixin wide {
+  @media (min-aspect-ratio: 5/4) {
+    @content;
+  }
+}
+
+/// Some da tela, mas continua como nome acessível.
+@mixin sr-only {
+  position: absolute;
+  width: calc(var(--shy-responsive-unit) * 0.5);
+  height: calc(var(--shy-responsive-unit) * 0.5);
+  overflow-x: hidden;
+  overflow-y: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

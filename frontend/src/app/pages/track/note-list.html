@@ -1,0 +1,83 @@
+<shy-table label="Lista de notas" dense>
+  <table>
+    <caption class="shy-sr-only">
+      Notas da melodia em ordem de tempo
+    </caption>
+    <thead>
+      <tr>
+        <th scope="col">Nº</th>
+        <th scope="col">Nota</th>
+        <th scope="col">Início (s)</th>
+        <th scope="col">Duração (ms)</th>
+        <th scope="col">Ação</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.note.id; let i = $index) {
+        <tr>
+          <th scope="row">{{ row.number }}</th>
+          <td class="pitch">
+            <shy-select
+              [label]="'Altura da nota ' + row.number"
+              [options]="row.options"
+              [value]="row.pitch"
+              (valueChange)="setPitch(row.note, $event)"
+            />
+          </td>
+          <td>
+            <input
+              shyInput="sm"
+              type="number"
+              step="0.01"
+              min="0"
+              [attr.aria-label]="'Início da nota ' + row.number"
+              [value]="row.start"
+              (change)="setStart(row.note, $event)"
+            />
+          </td>
+          <td>
+            <input
+              shyInput="sm"
+              type="number"
+              step="10"
+              min="20"
+              [attr.aria-label]="'Duração da nota ' + row.number"
+              [value]="row.ms"
+              (change)="setLength(row.note, $event)"
+            />
+          </td>
+          <td>
+            <button
+              shyIconButton
+              type="button"
+              class="delete"
+              size="sm"
+              intent="danger"
+              [label]="'Excluir nota ' + row.number + ', ' + noteName(row.pitch)"
+              (click)="remove(row.note, i)"
+            >
+              <shy-icon name="trash" />
+            </button>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</shy-table>
+<div class="foot">
+  <span class="muted small" role="status">Página {{ page() }} de {{ pages() }} · {{ total() }} notas</span>
+  @if (pages() > 1) {
+    <shy-pagination
+      label="Páginas da lista de notas"
+      previousLabel="Página anterior"
+      nextLabel="Próxima página"
+      pageLabel="Página"
+      [pageCount]="pages()"
+      [page]="page()"
+      (pageChange)="go($event)"
+    />
+  }
+  <button shyButton type="button" class="add" size="sm" variant="outline" (click)="add()">
+    <shy-icon slot="start" name="plus-lg" />Adicionar nota
+  </button>
+</div>

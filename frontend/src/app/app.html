@@ -1,0 +1,33 @@
+<shy-app-shell skipLabel="Pular para o conteúdo">
+  @if (!immersive.on()) {
+    <div slot="header" class="bar">
+      <a class="brand" routerLink="/" aria-label="coil-prep, página inicial">
+        <img src="/favicon.svg" alt="" />
+        <span class="name">coil-prep</span>
+      </a>
+      <nav class="tabs" aria-label="Principal">
+        @for (tab of tabs; track tab.path) {
+          <a
+            class="tab"
+            [routerLink]="tab.path"
+            [attr.aria-current]="current() === tab.path ? 'page' : null"
+          >
+            <shy-icon [name]="tab.icon" />
+            <span>{{ tab.label }}</span>
+          </a>
+        }
+      </nav>
+      <button
+        shyIconButton
+        type="button"
+        class="theme"
+        [label]="light() ? 'Usar tema escuro' : 'Usar tema claro'"
+        (click)="toggleTheme()"
+      >
+        <shy-icon [name]="light() ? 'moon-stars' : 'sun'" />
+      </button>
+    </div>
+  }
+  <router-outlet />
+</shy-app-shell>
+<div class="shy-sr-only" role="status">{{ announcer.text() }}</div>

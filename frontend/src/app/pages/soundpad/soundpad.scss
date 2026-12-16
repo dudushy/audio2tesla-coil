@@ -1,0 +1,289 @@
+@use 'coil' as *;
+
+// A tela é do instrumento: a coluna ocupa toda a área da casca e a grade fica com o que sobra.
+:host {
+  display: flex;
+  flex-direction: column;
+  row-gap: calc(var(--shy-responsive-unit) * 4);
+  height: 100%;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: calc(var(--shy-responsive-unit) * 3);
+  column-gap: calc(var(--shy-responsive-unit) * 4);
+}
+
+.view {
+  width: calc(var(--shy-responsive-unit) * 56);
+}
+
+.hold {
+  width: calc(var(--shy-responsive-unit) * 96);
+}
+
+.info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: calc(var(--shy-responsive-unit) * 8);
+}
+
+.playing {
+  font-size: var(--shy-text-lg);
+  font-weight: var(--shy-weight-semibold);
+}
+
+.help {
+  --shy-card-pad-y: 0;
+  --shy-card-pad-x: 0;
+}
+
+.board {
+  display: grid;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 8), minmax(0, 1fr));
+  row-gap: calc(var(--shy-responsive-unit) * 1.5);
+  column-gap: calc(var(--shy-responsive-unit) * 1.5);
+  min-height: calc(var(--shy-responsive-unit) * 160);
+  user-select: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+// --- pads: cor por oitava (--hue) ---
+.pad,
+.key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  margin-top: 0;
+  margin-right: 0;
+  margin-bottom: 0;
+  margin-left: 0;
+  padding-top: 0;
+  padding-right: 0;
+  padding-bottom: 0;
+  padding-left: 0;
+  border-top-style: solid;
+  border-right-style: solid;
+  border-bottom-style: solid;
+  border-left-style: solid;
+  line-height: 1.15;
+  touch-action: none;
+
+  b,
+  small {
+    pointer-events: none;
+  }
+}
+
+.pad {
+  --edge: hsl(var(--hue) 65% 45%);
+
+  justify-content: center;
+  border-top-width: calc(var(--shy-responsive-unit) * 1);
+  border-right-width: calc(var(--shy-responsive-unit) * 1);
+  border-bottom-width: calc(var(--shy-responsive-unit) * 1);
+  border-left-width: calc(var(--shy-responsive-unit) * 1);
+  border-top-color: var(--edge);
+  border-right-color: var(--edge);
+  border-bottom-color: var(--edge);
+  border-left-color: var(--edge);
+  border-top-left-radius: var(--shy-radius-lg);
+  border-top-right-radius: var(--shy-radius-lg);
+  border-bottom-right-radius: var(--shy-radius-lg);
+  border-bottom-left-radius: var(--shy-radius-lg);
+  background-color: hsl(var(--hue) 65% 68%);
+  color: #111;
+
+  b {
+    font-size: var(--shy-text-md);
+  }
+
+  small {
+    font-size: calc(var(--shy-responsive-unit) * 5);
+  }
+
+  &.sharp {
+    --edge: hsl(var(--hue) 55% 16%);
+
+    background-color: hsl(var(--hue) 55% 24%);
+    color: #fff;
+  }
+
+  // Fora da faixa calibrada: listrada e tracejada, sem depender da cor.
+  &.out {
+    --edge: var(--shy-color-border-strong);
+
+    border-top-style: dashed;
+    border-right-style: dashed;
+    border-bottom-style: dashed;
+    border-left-style: dashed;
+    background-color: var(--shy-color-surface-raised);
+    background-image: repeating-linear-gradient(
+      45deg,
+      transparent 0 calc(var(--shy-responsive-unit) * 3),
+      var(--shy-color-border) calc(var(--shy-responsive-unit) * 3) calc(var(--shy-responsive-unit) * 4)
+    );
+    color: var(--shy-color-text);
+  }
+
+  // Oitava das teclas do computador (só com mouse/teclado).
+  @media (hover: hover) {
+    &.base {
+      --edge: var(--shy-color-text);
+    }
+  }
+
+  &.on {
+    --edge: var(--shy-color-text);
+
+    background-color: hsl(var(--hue) 95% 88%);
+    background-image: none;
+    color: #111;
+    transform: scale(0.96);
+  }
+}
+
+.dense .pad small {
+  display: none;
+}
+
+// --- piano: fileiras de oitavas, grave embaixo; teclas posicionadas em % da fileira ---
+.piano {
+  display: flex;
+  flex-direction: column-reverse;
+  row-gap: calc(var(--shy-responsive-unit) * 3);
+}
+
+.octaves {
+  position: relative;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+}
+
+.key {
+  position: absolute;
+  top: 0;
+  justify-content: flex-end;
+  height: 100%;
+  padding-bottom: calc(var(--shy-responsive-unit) * 1.5);
+  border-top-width: var(--shy-border-width);
+  border-right-width: var(--shy-border-width);
+  border-bottom-width: var(--shy-border-width);
+  border-left-width: var(--shy-border-width);
+  border-top-color: #555;
+  border-right-color: #555;
+  border-bottom-color: #555;
+  border-left-color: #555;
+  border-bottom-right-radius: var(--shy-radius-lg);
+  border-bottom-left-radius: var(--shy-radius-lg);
+  background-color: #f7f7f8;
+  color: #222;
+
+  b {
+    font-size: calc(var(--shy-responsive-unit) * 5);
+  }
+
+  &.black {
+    z-index: 1;
+    height: 60%;
+    background-color: #17171b;
+    color: #fff;
+
+    b {
+      font-size: calc(var(--shy-responsive-unit) * 4);
+    }
+  }
+
+  &.out {
+    background-image: repeating-linear-gradient(
+      45deg,
+      transparent 0 calc(var(--shy-responsive-unit) * 2.5),
+      rgb(128 128 128 / 45%) calc(var(--shy-responsive-unit) * 2.5) calc(var(--shy-responsive-unit) * 3.5)
+    );
+  }
+
+  &:disabled {
+    background-color: #8b8d93;
+    color: transparent;
+
+    &.black {
+      background-color: #4a4b51;
+    }
+  }
+
+  &.on {
+    background-color: hsl(var(--hue) 90% 62%);
+    background-image: none;
+    color: #111;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pad.on {
+    transform: none;
+  }
+}
+
+// --- telas pequenas e tela cheia: menos texto em volta, mais espaço para as notas ---
+@mixin compact {
+  h1 {
+    @include sr-only;
+  }
+
+  .intro {
+    display: none;
+  }
+}
+
+@include phone {
+  @include compact;
+
+  .view {
+    width: calc(var(--shy-responsive-unit) * 60);
+  }
+
+  .hold {
+    flex-grow: 1;
+    width: calc(var(--shy-responsive-unit) * 76);
+  }
+}
+
+@include phone-landscape {
+  @include compact;
+
+  .help,
+  .info {
+    display: none;
+  }
+
+  .board {
+    min-height: calc(var(--shy-responsive-unit) * 90);
+  }
+}
+
+:host(.full) {
+  @include compact;
+
+  .help,
+  .info {
+    display: none;
+  }
+
+  .board {
+    min-height: 0;
+  }
+}

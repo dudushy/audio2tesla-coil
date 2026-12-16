@@ -12,3 +12,7 @@ __pycache__
 *.mp3
 *.mid
 device.json
+**/node_modules
+frontend/.angular
+frontend/out-tsc
+src/coil_prep/web/static

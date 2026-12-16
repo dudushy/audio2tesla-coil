@@ -8,8 +8,19 @@ from coil_prep.web.app import create_app, safe_name
 
 
 @pytest.fixture
-def client(tmp_path):
-    return TestClient(create_app(tmp_path / "data"))
+def static(tmp_path):
+    """Build falso do frontend: os testes do servidor não dependem do Node."""
+    folder = tmp_path / "static"
+    folder.mkdir()
+    (folder / "index.html").write_text("<title>coil-prep</title><coil-root></coil-root>")
+    (folder / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    (folder / "main-abc.js").write_text("export {};")
+    return folder
+
+
+@pytest.fixture
+def client(tmp_path, static):
+    return TestClient(create_app(tmp_path / "data", static=static))
 
 
 def wait_done(client, job_id):
@@ -191,10 +202,9 @@ def test_score_from_mutopia_becomes_a_batch(client, tmp_path, monkeypatch):
     assert client.get("/api/scores/featured").json()["results"]
 
 
-def test_favicon_is_served_and_linked(client):
+def test_favicon_is_served(client):
     r = client.get("/favicon.svg")
     assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
-    assert 'href="/favicon.svg"' in client.get("/").text
 
 
 def dominant_hz_of(content, tmp_path, start, end):
@@ -254,10 +264,17 @@ def test_export_mp3_and_invalid_format(client, tmp_path):
     assert client.get(f"/api/jobs/{job['id']}/audio/original?format=mp3").status_code == 404
 
 
-def test_editor_static_assets_are_served(client):
-    r = client.get("/static/editor.js")
-    assert r.status_code == 200 and "PianoRoll" in r.text
-    assert "/static/editor.js" in client.get("/track/x").text
+def test_build_assets_are_served(client):
+    r = client.get("/static/main-abc.js")
+    assert r.status_code == 200 and "javascript" in r.headers["content-type"]
+    assert client.get("/static/nao-existe.js").status_code == 404
+
+
+def test_missing_build_explains_how_to_build(tmp_path):
+    client = TestClient(create_app(tmp_path / "data", static=tmp_path / "vazio"))
+    r = client.get("/")
+    assert r.status_code == 503 and "npm run build" in r.text
+    assert client.get("/api/state").status_code == 200
 
 
 def read_feedback(tmp_path):
@@ -396,11 +413,8 @@ def test_midi_download_and_excerpt_via_api(client, tmp_path):
 def test_pages_are_served(client):
     for path in ("/", "/track/qualquer", "/soundpad", "/calibrate", "/scores"):
         r = client.get(path)
-        assert r.status_code == 200 and "coil-prep" in r.text, path
-    assert (
-        "data-full" in client.get("/soundpad").text and "Soundpad" in client.get("/soundpad").text
-    )
-    assert client.get("/static/common.js").status_code == 200
+        assert r.status_code == 200 and "<coil-root>" in r.text, path
+        assert r.headers["cache-control"] == "no-cache", path
 
 
 @pytest.mark.parametrize(

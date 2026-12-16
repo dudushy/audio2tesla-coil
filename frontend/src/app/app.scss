@@ -1,0 +1,129 @@
+@use 'coil' as *;
+
+.bar {
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  column-gap: calc(var(--shy-responsive-unit) * 10);
+  min-width: 0;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  column-gap: calc(var(--shy-responsive-unit) * 4);
+  min-height: var(--shy-size-control-md);
+  color: var(--shy-color-text);
+  font-size: var(--shy-text-lg);
+  font-weight: var(--shy-weight-bold);
+  text-decoration-line: none;
+  white-space: nowrap;
+
+  img {
+    width: calc(var(--shy-responsive-unit) * 12);
+    height: calc(var(--shy-responsive-unit) * 12);
+  }
+}
+
+.tabs {
+  display: flex;
+  flex-grow: 1;
+  align-self: stretch;
+  column-gap: calc(var(--shy-responsive-unit) * 2);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  column-gap: calc(var(--shy-responsive-unit) * 3);
+  min-height: var(--shy-size-control-lg);
+  padding-right: calc(var(--shy-responsive-unit) * 6);
+  padding-left: calc(var(--shy-responsive-unit) * 6);
+  border-bottom-width: calc(var(--shy-responsive-unit) * 1);
+  border-bottom-style: solid;
+  border-bottom-color: transparent;
+  color: var(--shy-color-text-muted);
+  font-weight: var(--shy-weight-medium);
+  text-decoration-line: none;
+
+  &[aria-current='page'] {
+    border-bottom-color: var(--shy-color-primary-text);
+    color: var(--shy-color-text);
+  }
+
+  &:focus-visible {
+    outline-offset: calc(var(--shy-responsive-unit) * -1);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--shy-color-neutral-soft);
+      color: var(--shy-color-on-neutral-soft);
+    }
+  }
+}
+
+.theme {
+  margin-left: auto;
+}
+
+// Celular em pé: as abas descem para o alcance do polegar, com ícone e rótulo curto.
+@include phone {
+  .tabs {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--shy-z-fixed);
+    column-gap: 0;
+    padding-bottom: var(--shy-safe-area-bottom);
+    border-top-width: var(--shy-border-width);
+    border-top-style: solid;
+    border-top-color: var(--shy-color-line);
+    background-color: var(--shy-color-surface);
+  }
+
+  .tab {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    flex-direction: column;
+    justify-content: center;
+    row-gap: calc(var(--shy-responsive-unit) * 1);
+    min-width: 0;
+    min-height: calc(var(--shy-responsive-unit) * 28);
+    padding-right: 0;
+    padding-left: 0;
+    border-top-width: calc(var(--shy-responsive-unit) * 1);
+    border-top-style: solid;
+    border-top-color: transparent;
+    border-bottom-width: 0;
+    font-size: calc(var(--shy-responsive-unit) * 6.25);
+
+    &[aria-current='page'] {
+      border-top-color: var(--shy-color-primary-text);
+    }
+  }
+
+  // espaço para a última linha não ficar embaixo da barra
+  shy-app-shell:has(.tabs) {
+    padding-bottom: calc(var(--shy-responsive-unit) * 28 + var(--shy-safe-area-bottom));
+  }
+}
+
+// Tablet em pé: só o símbolo, para as abas caberem com o texto inteiro.
+@include tablet {
+  .name {
+    @include sr-only;
+  }
+}
+
+@include phone-landscape {
+  .name {
+    @include sr-only;
+  }
+
+  .tab {
+    min-height: var(--shy-size-control-md);
+  }
+}

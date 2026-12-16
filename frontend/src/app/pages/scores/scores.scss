@@ -1,0 +1,44 @@
+@use 'coil' as *;
+
+.block {
+  --shy-stack-gap: calc(var(--shy-responsive-unit) * 6);
+}
+
+.panel {
+  padding-top: calc(var(--shy-responsive-unit) * 8);
+}
+
+// alinha o botão ao campo, que tem o rótulo em cima
+.go {
+  margin-top: calc(var(--shy-text-sm) * var(--shy-leading-snug) + var(--shy-space-2));
+}
+
+.waiting {
+  display: flex;
+  align-items: center;
+  column-gap: calc(var(--shy-responsive-unit) * 4);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  row-gap: calc(var(--shy-responsive-unit) * 8);
+  column-gap: calc(var(--shy-responsive-unit) * 8);
+
+  @include wide {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.sources {
+  --shy-grid-min: calc(var(--shy-responsive-unit) * 170);
+  --shy-grid-gap: calc(var(--shy-responsive-unit) * 6);
+
+  align-items: start;
+}
+
+.pieces {
+  --shy-grid-min: calc(var(--shy-responsive-unit) * 110);
+  --shy-grid-gap: calc(var(--shy-responsive-unit) * 6);
+}

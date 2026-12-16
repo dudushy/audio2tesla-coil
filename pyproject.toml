@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "coil-prep"
-version = "0.3.0"
+version = "0.4.0"
 description = "Prepara áudio para tocar em plasma speaker / mini bobina de Tesla musical"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -33,7 +33,7 @@ dev = ["pytest", "ruff", "httpx", "mir_eval"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"coil_prep.web" = ["static/*"]
+"coil_prep.web" = ["static/**/*"]
 
 [tool.ruff]
 line-length = 100

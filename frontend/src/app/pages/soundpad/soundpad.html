@@ -1,0 +1,173 @@
+<h1 class="shy-h2">Soundpad</h1>
+<p class="intro muted">
+  Onda quadrada no navegador, no mesmo nível do WAV gerado. Comece com o <strong>volume baixo</strong>.
+</p>
+
+<div class="bar">
+  <button
+    shyButton
+    type="button"
+    [variant]="engine.recording() ? 'solid' : 'outline'"
+    intent="danger"
+    (click)="record()"
+  >
+    <shy-icon slot="start" [name]="engine.recording() ? 'stop-fill' : 'record-fill'" />
+    <span class="long">{{ engine.recording() ? 'Parar gravação' : 'Gravar' }}</span>
+  </button>
+  <button
+    shyButton
+    type="button"
+    variant="outline"
+    intent="neutral"
+    [disabled]="!hasNotes() || engine.recording()"
+    (click)="engine.togglePlayback()"
+  >
+    <shy-icon slot="start" [name]="engine.playing() ? 'stop-fill' : 'play-fill'" />
+    <span class="long">{{ engine.playing() ? 'Parar reprodução' : 'Reproduzir' }}</span>
+  </button>
+  <button
+    shyIconButton
+    type="button"
+    variant="outline"
+    label="Apagar gravação"
+    [disabled]="(!hasNotes() && !engine.recording()) || engine.playing()"
+    (click)="engine.clear()"
+  >
+    <shy-icon name="trash" />
+  </button>
+  <button
+    shyButton
+    type="button"
+    variant="outline"
+    intent="neutral"
+    [shyMenu]="exportMenu"
+    [disabled]="!hasNotes() || engine.recording()"
+    [loading]="exporting()"
+  >
+    <shy-icon slot="start" name="download" /><span class="long">Exportar</span>
+  </button>
+  <ng-template #exportMenu>
+    <shy-menu>
+      @for (f of formats; track f.id) {
+        <button shyMenuItem type="button" (click)="export(f.id)">{{ f.label }}</button>
+      }
+    </shy-menu>
+  </ng-template>
+  <button
+    shyIconButton
+    type="button"
+    variant="outline"
+    class="full-button"
+    [label]="immersive.on() ? 'Sair da tela cheia' : 'Tela cheia'"
+    (click)="toggleFull()"
+  >
+    <shy-icon [name]="immersive.on() ? 'fullscreen-exit' : 'arrows-fullscreen'" />
+  </button>
+  <shy-select class="view" label="Instrumento" [options]="viewOptions" [value]="view()" (valueChange)="setView($event)" />
+  <shy-select class="hold" label="Toque mínimo" [options]="holdOptions" [value]="hold()" (valueChange)="setHold($event)" />
+  <shy-checkbox class="fit" [checked]="fit()" (checkedChange)="setFit($event)">
+    Só as notas calibradas
+  </shy-checkbox>
+</div>
+
+<div class="info">
+  <span class="playing" role="status">{{ info() }}</span>
+  <span class="muted small" aria-live="polite">{{ recordingInfo() }}</span>
+</div>
+
+<div
+  #board
+  class="board"
+  tabindex="0"
+  role="group"
+  aria-label="Notas de C1 a B8"
+  aria-describedby="kb-help"
+  [class.piano]="view() === 'piano'"
+  [class.dense]="pads().dense"
+  [style.--cols]="pads().cols"
+  [style.--rows]="pads().rows"
+  (pointerdown)="onDown($event)"
+  (pointermove)="onMove($event)"
+  (pointerup)="onUp($event)"
+  (pointercancel)="onUp($event)"
+  (lostpointercapture)="onUp($event)"
+  (contextmenu)="$event.preventDefault()"
+  (click)="onClick($event)"
+>
+  @if (view() === 'pads') {
+    @for (k of pads().keys; track k.pitch) {
+      <button
+        type="button"
+        class="pad"
+        tabindex="-1"
+        [attr.data-pitch]="k.pitch"
+        [attr.aria-label]="k.name + ' ' + k.hz + ' Hz'"
+        [class.sharp]="k.sharp"
+        [class.out]="k.out"
+        [class.on]="isOn(k.pitch)"
+        [class.base]="isBase(k.pitch)"
+        [style.--hue]="k.hue"
+        [style.grid-column-start]="k.col"
+        [style.grid-row-start]="k.row"
+      >
+        <b>{{ k.name }}</b>&ngsp;<small>{{ k.hz }} Hz</small>
+      </button>
+    }
+  } @else {
+    @for (row of piano(); track $index) {
+      <div class="octaves">
+        @for (k of row; track k.pitch) {
+          <button
+            type="button"
+            class="key"
+            tabindex="-1"
+            [attr.data-pitch]="k.pitch"
+            [attr.aria-label]="k.name + ' ' + k.hz + ' Hz'"
+            [disabled]="k.off"
+            [class.black]="k.black"
+            [class.out]="k.out"
+            [class.on]="isOn(k.pitch)"
+            [class.base]="isBase(k.pitch)"
+            [style.--hue]="k.hue"
+            [style.left.%]="k.left"
+            [style.width.%]="k.width"
+          >
+            <b>{{ k.name }}</b>
+          </button>
+        }
+      </div>
+    }
+  }
+</div>
+<p id="kb-help" class="shy-sr-only">
+  Teclado do computador: A W S E D F T G Y H U J K O L tocam a oitava marcada; Z e X trocam a oitava.
+</p>
+
+<shy-card class="help">
+  <shy-accordion>
+    <shy-accordion-item label="Como usar" [level]="2">
+      <div class="shy-stack">
+        <p>{{ rangeText() }}</p>
+        <p>
+          <strong>Notas:</strong> cada oitava tem uma cor e a mais grave fica embaixo. Com
+          <strong>Só as notas calibradas</strong>, aparece o que a bobina toca; desmarcado, as de fora ficam
+          listradas. Dá para tocar várias ao mesmo tempo e arrastar para deslizar. A bobina foi pensada para uma
+          nota por vez: teste acordes com volume baixo.
+        </p>
+        <p>
+          <strong>Teclado do computador:</strong> A W S E D F T G Y H U J K O L tocam a oitava marcada (borda
+          clara) e Z/X trocam a oitava.
+        </p>
+        <p>
+          <strong>Gravação:</strong> começa na primeira nota e o silêncio inicial é cortado. Na exportação, as
+          notas fora da faixa calibrada são dobradas por oitavas se a opção estiver marcada. MP3 tem perdas;
+          prefira WAV para a bobina.
+        </p>
+        <p>
+          <strong>Toque mínimo:</strong> um toque rápido ainda soa por esse tempo, porque Bluetooth e alguns
+          aparelhos engolem sons muito curtos.
+        </p>
+      </div>
+    </shy-accordion-item>
+  </shy-accordion>
+</shy-card>

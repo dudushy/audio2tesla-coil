@@ -1,0 +1,235 @@
+<div class="page shy-container shy-stack">
+  <h1 class="shy-h2">Partituras</h1>
+  <p class="muted">
+    A melodia vem das notas do arquivo (sem separar áudio) e é ajustada às notas
+    <a routerLink="/calibrate">calibradas</a> da bobina.
+  </p>
+
+  <shy-card>
+    <form class="shy-stack block" role="search" aria-label="Todos os acervos" novalidate (ngSubmit)="submit()">
+      <div class="search-row">
+        <shy-form-field label="Buscar em todos os acervos">
+          <input
+            shyInput
+            type="search"
+            name="q"
+            autocomplete="off"
+            placeholder="música, artista, jogo, compositor ou emoção"
+            [(ngModel)]="text"
+          />
+        </shy-form-field>
+        <button shyButton type="submit" class="go" [loading]="searching()">
+          <shy-icon slot="start" name="search" /><span class="long">Buscar</span>
+        </button>
+      </div>
+      <div class="shy-cluster" role="group" aria-label="Sugestões de busca">
+        @for (s of suggestions; track s) {
+          <button shyButton type="button" size="sm" variant="outline" intent="neutral" (click)="submit(s)">
+            {{ s }}
+          </button>
+        }
+      </div>
+      <p class="muted small">
+        Procura em MIDIs (Lakh, MIDIWorld, XIVMIDI, MIDIsite, BitMidi, VGMusic, Bach Central, Midikaos),
+        partituras clássicas (Mutopia), músicas de Minecraft (MC Utils, Note Block World) e progressões de
+        acordes em arpejo (Free MIDI Chords: busque por emoção, graus ou tom, como <em>Am triste</em> ou
+        <em>I V vi IV</em>). O botão de tocar baixa e gera as variações; a seta abre o site quando ele não
+        permite baixar automaticamente.
+      </p>
+    </form>
+  </shy-card>
+
+  <coil-status [message]="launcher.status()" />
+
+  @if (searching()) {
+    <p class="waiting muted"><shy-spinner size="sm" />Buscando em todos os acervos…</p>
+  }
+  @if (searchError(); as error) {
+    <shy-alert intent="danger" [urgent]="true">{{ error }}</shy-alert>
+  }
+  @if (summary()) {
+    <section class="shy-stack block" aria-labelledby="h-results">
+      <h2 id="h-results" class="shy-h3">Resultados</h2>
+      <p class="muted">{{ summary() }}</p>
+      <div class="shy-grid sources">
+        @for (source of found(); track source.id) {
+          <coil-source-card [source]="source" [query]="searched()" (lookup)="submit($event)" />
+        }
+      </div>
+      @if (emptyText()) {
+        <p class="muted small">Sem resultados em: {{ emptyText() }}.</p>
+      }
+      @if (failedText()) {
+        <p class="warn small">Fora do ar agora: {{ failedText() }}.</p>
+      }
+    </section>
+  }
+
+  <section class="shy-stack block" aria-labelledby="h-explore">
+    <h2 id="h-explore" class="shy-h3">Explorar por categoria</h2>
+    <shy-tabs label="Tipo de música" [value]="tab()" (valueChange)="setTab($event)">
+      <shy-tab value="hits" label="Pop e rock">
+        <div class="panel shy-stack block">
+          <shy-card>
+            <coil-catalog-search
+              label="Buscar música popular"
+              placeholder="artista ou música (ex.: queen, abba dancing)"
+              hint="Cerca de 17 mil MIDIs de pop e rock, sobretudo até 2010: Beatles, Queen, ABBA, Metallica…"
+              [fetch]="searchLakh"
+              [disabled]="launcher.busy()"
+              (searched)="onFreemidi($event)"
+              (chosen)="generate($event, '/api/lakh/generate')"
+            >
+              <p class="muted small">
+                Fonte:
+                <a href="https://colinraffel.com/projects/lmd/" target="_blank" rel="noopener noreferrer"
+                  >Lakh MIDI Dataset</a
+                >
+                (Colin Raffel, CC-BY 4.0).
+              </p>
+            </coil-catalog-search>
+          </shy-card>
+          <p class="muted small">
+            Não achou? Procure o .mid em
+            <a [href]="freemidi()" target="_blank" rel="noopener noreferrer">FreeMIDI</a> ou no BitMidi (aba Jogos
+            e Minecraft) e envie o arquivo em <a routerLink="/">Gerar</a>. As músicas têm direitos autorais: uso
+            pessoal.
+          </p>
+        </div>
+      </shy-tab>
+
+      <shy-tab value="pop" label="Jogos e Minecraft">
+        <div class="panel shy-stack block">
+          <shy-card>
+            <div class="shy-stack block">
+              <h3 class="shy-h5">Músicas de Minecraft (note block)</h3>
+              <coil-catalog-search
+                label="Buscar música de note block"
+                placeholder="ex.: zelda, megalovania, alan walker"
+                [fetch]="searchNbs"
+                [disabled]="launcher.busy()"
+                (chosen)="generate($event, '/api/nbs-songs/generate')"
+              >
+                <p class="muted small">
+                  Arranjos nota a nota feitos por fãs, do acervo do
+                  <a href="https://mcutils.com/note-block-songs" target="_blank" rel="noopener noreferrer"
+                    >MC Utils</a
+                  >.
+                </p>
+              </coil-catalog-search>
+            </div>
+          </shy-card>
+          <div class="steps">
+            <shy-card>
+              <div class="shy-stack block">
+                <h3 class="shy-h5">Outras fontes, passo 1: buscar o MIDI</h3>
+                <coil-catalog-search
+                  label="Buscar no BitMidi"
+                  placeholder="ex.: zelda, sonic green hill, rickroll"
+                  hint="Abra um resultado, baixe o .mid e envie no passo 2."
+                  [chips]="gameChips"
+                  [fetch]="searchBitmidi"
+                />
+              </div>
+            </shy-card>
+            <shy-card>
+              <div class="shy-stack block">
+                <h3 class="shy-h5">Passo 2: enviar o .mid ou .nbs</h3>
+                <shy-file-dropzone
+                  label="Enviar arquivo .mid ou .nbs"
+                  accept=".mid,.midi,.nbs"
+                  prompt="Toque para escolher ou arraste o arquivo até aqui; a geração começa na hora"
+                  removeLabel="Remover"
+                  [files]="midi()"
+                  (filesChange)="send($event[0])"
+                  (rejected)="send($event[0].file)"
+                />
+                <p class="muted small">
+                  Música de jogos também em
+                  <a href="https://www.ninsheetmusic.org/" target="_blank" rel="noopener noreferrer"
+                    >NinSheetMusic</a
+                  >
+                  (Nintendo, com partitura e MIDI) e
+                  <a href="https://www.vgmusic.com/" target="_blank" rel="noopener noreferrer">VGMusic</a> (vários
+                  consoles). Versões de Minecraft em
+                  <a href="https://noteblock.world/" target="_blank" rel="noopener noreferrer"
+                    >Note Block World</a
+                  >: baixe o .nbs. Use só para fins pessoais e respeite as regras de cada site.
+                </p>
+              </div>
+            </shy-card>
+          </div>
+        </div>
+      </shy-tab>
+
+      <shy-tab value="classic" label="Clássicas">
+        <div class="panel shy-stack block">
+          <shy-card>
+            <form class="shy-stack" role="search" aria-label="Partituras clássicas" novalidate (ngSubmit)="searchPieces(0)">
+              <div class="search-row">
+                <shy-form-field label="Buscar partitura">
+                  <input
+                    shyInput
+                    type="search"
+                    name="piece"
+                    autocomplete="off"
+                    placeholder="título ou compositor (ex.: chopin, sonata)"
+                    [(ngModel)]="pieceQuery"
+                  />
+                </shy-form-field>
+                <button shyButton type="submit" class="go" variant="soft">
+                  <shy-icon slot="start" name="search" /><span class="long">Buscar</span>
+                </button>
+              </div>
+              <p class="muted small" role="status">{{ pieceMessage() }}</p>
+            </form>
+          </shy-card>
+          @if (pieces(); as page) {
+            <div class="shy-grid pieces">
+              @for (piece of page.results; track piece.file) {
+                <coil-piece-card [piece]="piece" />
+              }
+            </div>
+            @if (pieceStart() > 0 || page.has_next) {
+              <div class="shy-cluster">
+                <button
+                  shyButton
+                  type="button"
+                  variant="outline"
+                  intent="neutral"
+                  [disabled]="pieceStart() === 0"
+                  (click)="searchPieces(pieceStart() - page.page_size)"
+                >
+                  Anterior
+                </button>
+                <button
+                  shyButton
+                  type="button"
+                  variant="outline"
+                  intent="neutral"
+                  [disabled]="!page.has_next"
+                  (click)="searchPieces(pieceStart() + page.page_size)"
+                >
+                  Próxima
+                </button>
+              </div>
+            }
+          }
+          <h3 class="shy-h4">Músicas famosas</h3>
+          <div class="shy-grid pieces">
+            @for (piece of featured(); track piece.file + piece.title) {
+              <coil-piece-card [piece]="piece" />
+            }
+          </div>
+          <p class="muted small">
+            Fonte:
+            <a href="https://www.mutopiaproject.org/" target="_blank" rel="noopener noreferrer"
+              >Mutopia Project</a
+            >
+            (domínio público e Creative Commons).
+          </p>
+        </div>
+      </shy-tab>
+    </shy-tabs>
+  </section>
+</div>

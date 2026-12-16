@@ -1,0 +1,42 @@
+<shy-card>
+  <article class="shy-stack" [attr.aria-label]="'Variação ' + name()">
+    <div class="shy-cluster">
+      <h3>{{ name() }}</h3>
+      @if (suggested() && job().status !== 'error') {
+        <shy-badge intent="primary"><shy-icon name="star-fill" /> sugerida</shy-badge>
+      }
+    </div>
+    @switch (job().status) {
+      @case ('canceled') {
+        <p class="muted">Cancelada (não foi gerada).</p>
+      }
+      @case ('error') {
+        <shy-alert intent="danger">{{ job().error }}</shy-alert>
+      }
+      @case ('done') {
+        <audio
+          coilSole
+          controls
+          preload="none"
+          [src]="'/api/jobs/' + job().id + '/audio/result'"
+          [attr.aria-label]="'Melodia: ' + name()"
+        ></audio>
+        <p class="muted small">{{ info() }}</p>
+        <div class="shy-cluster">
+          @for (w of warnings(); track w) {
+            <shy-badge intent="warning">{{ w }}</shy-badge>
+          } @empty {
+            <shy-badge intent="success">sem avisos</shy-badge>
+          }
+        </div>
+        <coil-feedback [jobId]="job().id" [tags]="tags()" (saved)="rated.emit()" />
+        <a shyButton [block]="true" [routerLink]="['/track', job().id]">Abrir no editor</a>
+      }
+      @default {
+        <p class="waiting muted">
+          <shy-spinner size="sm" />{{ job().status === 'queued' ? 'Na fila…' : job().message }}
+        </p>
+      }
+    }
+  </article>
+</shy-card>

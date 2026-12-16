@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -54,7 +54,14 @@ from ..profile import (
 from ..separate import SEPARATOR_CHOICES, model_for
 from .jobs import JobManager
 
+# build do frontend Angular (`npm run build` em frontend/); não vai para o Git
 STATIC = Path(__file__).parent / "static"
+NOT_BUILT = (
+    "<!doctype html><html lang='pt-BR'><meta charset='utf-8'><title>coil-prep</title>"
+    "<h1>coil-prep: falta compilar o frontend</h1>"
+    "<p>Na pasta <code>frontend/</code>, rode <code>npm ci</code> e <code>npm run build</code> "
+    "e recarregue esta página. A API já está no ar.</p></html>"
+)
 UPLOAD_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".webm", *NOTE_EXTS}
 # formatos que gravadores de navegador/celular produzem (aceitos só como gravação)
 RECORDING_EXTS = (UPLOAD_EXTS - NOTE_EXTS) | {".mp4", ".aac", ".3gp", ".amr"}
@@ -226,21 +233,24 @@ def profile_payload(p: Profile) -> dict:
     return data | {"notes": list(p.notes)} if p.notes else data
 
 
-def create_app(data_dir: Path, manager: JobManager | None = None) -> FastAPI:
+def create_app(data_dir: Path, manager: JobManager | None = None, static: Path = STATIC) -> FastAPI:
     data_dir.mkdir(parents=True, exist_ok=True)
     jobs = manager or JobManager(data_dir)
     edit_lock = threading.Lock()
     app = FastAPI(title="coil-prep", docs_url=None, redoc_url=None)
 
-    def page(name: str):
-        return lambda: FileResponse(STATIC / name)
-
-    # páginas: gerar (+ variações), editor da faixa, teclado ao vivo e calibragem
-    app.get("/", include_in_schema=False)(page("index.html"))
-    app.get("/track/{job_id}", include_in_schema=False)(page("faixa.html"))
-    app.get("/soundpad", include_in_schema=False)(page("teclado.html"))
-    app.get("/calibrate", include_in_schema=False)(page("calibrar.html"))
-    app.get("/scores", include_in_schema=False)(page("partituras.html"))
+    # telas do app Angular: todas abrem o mesmo index.html e o roteador do navegador escolhe.
+    # no-cache: os arquivos do build têm hash no nome, então só o index precisa ser conferido
+    @app.get("/", include_in_schema=False)
+    @app.get("/track/{job_id}", include_in_schema=False)
+    @app.get("/soundpad", include_in_schema=False)
+    @app.get("/calibrate", include_in_schema=False)
+    @app.get("/scores", include_in_schema=False)
+    def page():
+        index = static / "index.html"
+        if not index.is_file():
+            return HTMLResponse(NOT_BUILT, status_code=503)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     # endereços antigos (favoritos salvos) levam aos novos
     def moved(new: str):
@@ -255,7 +265,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None) -> FastAPI:
 
     @app.get("/favicon.svg", include_in_schema=False)
     def favicon():
-        return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
+        return FileResponse(static / "favicon.svg", media_type="image/svg+xml")
 
     @app.get("/api/bitmidi/search")
     def bitmidi_search(q: str, page: int = 0):
@@ -829,7 +839,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None) -> FastAPI:
         made = [jobs.submit(str(dest), "mix", p, 0.0, None, batch_id, label) for p, label in plan]
         return {"id": batch_id, "jobs": [j.to_dict() for j in made]}
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", StaticFiles(directory=static, check_dir=False), name="static")
     return app
 
 
