@@ -18,8 +18,8 @@
     <button class="primary hidden" id="resume" type="button">Continuar de onde parei</button>
   </section>
 
-  <section class="card hidden" id="wizard" aria-live="polite">
-    <progress id="bar" value="0" max="96"></progress>
+  <section class="card hidden" id="wizard">
+    <progress id="bar" aria-label="Progresso da calibragem" value="0" max="96"></progress>
     <p class="muted cal-sub" id="count"></p>
     <p class="cal-note" id="note"></p>
     <p class="muted cal-sub" id="freq"></p>
@@ -34,7 +34,8 @@
       <button type="button" id="back">‹ Voltar</button>
       <button type="button" id="finish">Terminar aqui</button>
     </div>
-    <p class="muted" style="margin-bottom:0">Entre uma nota e outra há uma pausa de 3 segundos. Se a bobina esquentar, cheirar a queimado, fizer som estranho ou a luz da fonte apagar, desligue da tomada. Atalhos: S = sim, N = não, R = repetir. "Terminar aqui" é para quando daqui para cima não sai mais som: as notas sem resposta contam como não ouvidas.</p>
+    <p class="muted" style="margin-bottom:0">Entre uma nota e outra há uma pausa de 3 segundos. Se a bobina esquentar, cheirar a queimado, fizer som estranho ou a luz da fonte apagar, desligue da tomada. "Terminar aqui" é para quando daqui para cima não sai mais som: as notas sem resposta contam como não ouvidas.</p>
+    <div class="checks"><label><input type="checkbox" id="keys" checked> Atalhos de teclado: S = sim, N = não, R = repetir</label></div>
   </section>
 
   <section class="card" id="review">
@@ -52,7 +53,7 @@
       <div><label for="max-hz">Maior Hz</label><input id="max-hz" type="number" min="1" step="any" inputmode="decimal"></div>
     </div>
     <button class="primary" id="save-manual" type="button">Salvar faixa</button>
-    <p id="manual-msg" class="muted"></p>
+    <p id="manual-msg" role="status" class="muted"></p>
   </details>
 </main>
 <script src="/static/common.js"></script>
@@ -81,12 +82,13 @@ function play(p) {
     if (left > 0) {
       ready(false, `Pausa para a bobina descansar… ${Math.ceil(left / 1000)} s`);
       waiting = setTimeout(tick, left % 1000 || 1000);
-    } else { waiting = null; sound(p); ready(true, ""); }
+    } else { waiting = null; sound(p); ready(true, ""); announce(`Nota ${noteName(p)}, ${p - low + 1} de ${high - low + 1}. Você ouviu?`); }
   };
   tick();
 }
 function ready(on, text) {
-  $("yes").disabled = $("no").disabled = !on;
+  // aria-disabled (e não disabled): o botão focado não perde o foco a cada pausa
+  for (const id of ["yes", "no"]) $(id).setAttribute("aria-disabled", !on);
   $("pause").textContent = text;
 }
 function sound(p) {
@@ -155,8 +157,10 @@ $("again").onclick = () => play(current);
 $("back").onclick = () => show(current - 1);
 $("finish").onclick = finish;
 $("start").onclick = () => { answers = {}; show(low); };
+try { $("keys").checked = localStorage.getItem("coil.keys") !== "off"; } catch (e) { /* sem storage */ }
+$("keys").onchange = (e) => { try { localStorage.setItem("coil.keys", e.target.checked ? "on" : "off"); } catch (_) { /* sem storage */ } };
 document.addEventListener("keydown", (e) => {
-  if (current === null || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+  if (!$("keys").checked || current === null || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
   if (e.target.closest && e.target.closest("input")) return;
   const k = e.key.toLowerCase();
   if (k === "s") answer(true); else if (k === "n") answer(false); else if (k === "r") play(current);

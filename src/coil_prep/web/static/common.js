@@ -26,6 +26,15 @@ const noteName = (p) => { const r = Math.round(p); return NOTES[((r % 12) + 12) 
   document.body.prepend(nav);
 })();
 
+// Avisos para leitor de tela: a região precisa existir desde o início e só muda quando o texto muda
+// (o status é repintado a cada segundo e não pode ser relido toda vez).
+const announce = (() => {
+  const live = document.createElement("div");
+  live.className = "sr-only"; live.setAttribute("role", "status");
+  document.body.append(live);
+  return (text) => { if (live.textContent !== text) live.textContent = text; };
+})();
+
 // erro de rede (conexão caiu, celular bloqueou a tela...) vem com .network; do servidor, com .status
 async function getJSON(url, opts) {
   let res;

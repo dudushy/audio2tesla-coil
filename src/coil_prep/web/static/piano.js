@@ -54,7 +54,7 @@
     if (outOfRange(p)) b.classList.add("out");
     const f = hz(p);
     b.setAttribute("aria-label", `${noteName(p)} ${Math.round(f)} Hz`);
-    b.innerHTML = `<b>${noteName(p)}</b><small>${Math.round(f)} Hz</small>`;
+    b.innerHTML = `<b>${noteName(p)}</b> <small>${Math.round(f)} Hz</small>`;
     return b;
   }
 

@@ -29,7 +29,7 @@
     <button type="button" id="tab-classic" aria-pressed="false">Clássicas</button>
   </div>
 
-  <p id="status" class="hidden" aria-live="polite"></p>
+  <p id="status" class="hidden"></p>
 
   <section id="hits">
     <h2>Músicas populares em MIDI</h2>
@@ -112,6 +112,7 @@ function showStatus(text, isError) {
   s.textContent = "";
   if (!isError) s.appendChild(el("span", "spin"));
   s.appendChild(document.createTextNode(text));
+  announce(text);
   s.scrollIntoView({ block: "nearest" });
 }
 

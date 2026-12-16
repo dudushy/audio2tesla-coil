@@ -76,6 +76,27 @@
       this.notes = this.notes.filter((n) => !this.sel.has(n.id));
       this.sel.clear(); this.markDirty();
     }
+    // edição por valores (lista de notas): mesmos limites do arrastar; false = valor recusado
+    edit(id, change) {
+      const n = this.notes.find((x) => x.id === id);
+      if (!n) return false;
+      const next = { ...n, ...change };
+      if (![next.start, next.end, next.pitch].every(Number.isFinite)) return false;
+      if (next.start < 0 || next.end - next.start < 0.02 || next.pitch < this.minPitch || next.pitch > this.maxPitch) return false;
+      this.pushUndo(this.snapshot());
+      n.start = r3(next.start); n.end = r3(next.end); n.pitch = next.pitch;
+      this.sel = new Set([id]); this.revealTime(n.start); this.markDirty(); this.onPreview(n.pitch);
+      return true;
+    }
+    remove(id) { this.sel = new Set([id]); this.deleteSelected(); }
+    addAtEnd() {
+      this.pushUndo(this.snapshot());
+      const last = this.notes.reduce((m, n) => (!m || n.end > m.end ? n : m), null);
+      const id = "n" + (++this.tmp), start = last ? r3(last.end + 0.02) : 0;
+      this.notes.push({ id, start, end: r3(start + 0.2), pitch: last ? last.pitch : Math.round((this.minPitch + this.maxPitch) / 2) });
+      this.sel = new Set([id]); this.markDirty(); this.revealTime(start);
+      return id;
+    }
     copy() {
       const g = this.selected();
       if (!g.length) return false;
