@@ -2,7 +2,7 @@
 
 O Basic Pitch é feito para música com vários instrumentos: arredonda cada nota para o semitom e
 confunde harmônicos da voz com notas. Aqui a frequência fundamental é medida quadro a quadro
-(pYIN do librosa); o que é ruído, respiração ou silêncio fica de fora, a oscilação natural da voz
+(SwiftF0); o que é ruído, respiração ou silêncio fica de fora, a oscilação natural da voz
 (vibrato, deslizes curtos) é alisada e cada trecho estável vira uma nota na altura mediana em que
 foi cantado, com os centésimos de semitom preservados: nada é transposto nem "afinado".
 """
@@ -13,12 +13,13 @@ import numpy as np
 
 from .ffmpeg import decode_mono
 
-SR = 22050
-HOP = 256  # ~11,6 ms por quadro
+SR = 16000
+HOP = 256  # 16 ms por quadro (o do SwiftF0)
 FMIN, FMAX = 50.0, 2000.0  # G1 a B6: voz grave até assobio
-SMOOTH = 7  # quadros da mediana móvel (~80 ms): tira o tremido sem atrasar troca de nota
+VOICED = 0.5  # confiança mínima do SwiftF0 para haver altura (a recomendada pelo autor)
+SMOOTH = 7  # quadros da mediana móvel (~110 ms): tira o tremido sem atrasar troca de nota
 SPLIT = 0.75  # semitons longe da nota atual para começar outra
-SPLIT_FRAMES = 4  # ...por pelo menos este nº de quadros (~46 ms): vibrato rápido não divide
+SPLIT_FRAMES = 4  # ...por pelo menos este nº de quadros (~64 ms): vibrato rápido não divide
 MIN_NOTE = 0.08  # s; mais curto que isso é deslize ou ruído
 MAX_GAP = 0.06  # s; falha curta de detecção dentro de uma nota não a interrompe
 SILENCE_DB = 35.0  # quadros mais de 35 dB abaixo do trecho mais alto contam como silêncio
@@ -26,7 +27,7 @@ DIP = 0.7  # vale de volume abaixo de 70% dos picos vizinhos = nova sílaba (rea
 DIP_WINDOW = 0.15  # s; distância máxima até os picos que definem o vale
 RELEASE = 0.25  # a nota acaba quando o volume cai abaixo de 25% do pico dela (sílaba sumindo)
 ARTICULATION = 0.025  # s de silêncio entre sílabas: sem isso a bobina emenda as notas iguais
-MIN_VOICING = 0.04  # probabilidade de voz (pYIN) mediana mínima da nota; ruído fica em ~0,01
+MIN_VOICING = 0.04  # confiança mediana mínima da nota (o RMVPE usa escala mais baixa)
 
 
 def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
@@ -36,22 +37,26 @@ def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
 
 
 def pitch_track(y: np.ndarray, sr: int = SR) -> tuple[np.ndarray, ...]:
-    """(tempos em s, altura MIDI por quadro (NaN sem voz), probabilidade de voz, volume).
+    """(tempos em s, altura MIDI por quadro (NaN sem voz), confiança, volume).
 
+    SwiftF0 (Nieradzik, 2025; https://github.com/lars76/swift-f0, MIT; modelo de 135 KB no pacote).
+    Na voz do Vocadito acertou o mesmo que o pYIN usado antes, numa fração do tempo.
     O volume usa janela curta (46 ms), para enxergar o vale entre duas sílabas.
     """
     import librosa
+    from swift_f0 import SwiftF0
 
-    f0, voiced, prob = librosa.pyin(
-        y, fmin=FMIN, fmax=FMAX, sr=sr, frame_length=2048, hop_length=HOP, center=True
-    )
-    rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=HOP, center=True)[0]
-    n = min(len(f0), len(rms))
-    f0, voiced, prob, rms = f0[:n], voiced[:n], prob[:n], rms[:n]
-    loud = rms > rms.max() * 10 ** (-SILENCE_DB / 20) if n else rms > 0
-    midi = np.where(voiced & loud & np.isfinite(f0), 69 + 12 * np.log2(f0 / 440.0), np.nan)
-    level = librosa.feature.rms(y=y, frame_length=1024, hop_length=HOP, center=True)[0][:n]
-    return np.arange(n) * HOP / sr, midi, prob, level
+    # spin=False: as threads dormem entre chamadas (o servidor divide a CPU com outros serviços)
+    found = SwiftF0(threads=2, spin=False).detect(y, sr, fmin=FMIN, fmax=FMAX)
+    f0, conf = np.asarray(found.pitch_hz, dtype=float), np.asarray(found.confidence)
+    level = librosa.feature.rms(y=y, frame_length=736, hop_length=HOP, center=True)[0]
+    n = min(len(f0), len(level))
+    f0, conf, level = f0[:n], conf[:n], level[:n]
+    ok = (conf >= VOICED) & np.isfinite(f0) & (f0 > 0)
+    if n:
+        ok &= level > level.max() * 10 ** (-SILENCE_DB / 20)
+    midi = np.where(ok, 69 + 12 * np.log2(np.where(ok, f0, 440.0) / 440.0), np.nan)
+    return np.arange(n) * HOP / sr, midi, conf, level
 
 
 def _smooth(midi: np.ndarray) -> np.ndarray:
@@ -173,6 +178,9 @@ def voice_notes(path: Path) -> list[tuple]:
     """Segmentos (início, fim, (altura MIDI fracionária,)) da voz gravada em `path`."""
     try:
         import librosa  # noqa: F401
+        import swift_f0  # noqa: F401
     except ImportError as e:
-        raise RuntimeError(f"librosa não instalado ({e}); instale o extra [midi-onnx]") from None
+        raise RuntimeError(
+            f"medidor de altura não instalado ({e}); instale o extra [midi-onnx]"
+        ) from None
     return notes_from_track(*pitch_track(decode_mono(path, SR)))

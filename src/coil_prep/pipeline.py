@@ -5,6 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import numpy as np
+
 from . import fidelity, mt3, rmvpe
 from . import notes as notes_mod
 from .analysis import analyze
@@ -22,6 +24,7 @@ from .midi import (
     contour_fold,
     coverage,
     drop_ghost_notes,
+    fill_pauses,
     lead_line,
     median_note_ms,
     notes_from,
@@ -37,7 +40,7 @@ from .midi import (
 )
 from .noteblock import NOTE_EXTS, fft_notes, nbs_tick, noteblock_style, read_parts
 from .profile import Profile
-from .separate import SEPARATOR_CHOICES, separate
+from .separate import SEPARATOR_CHOICES, can_separate, separate
 from .voice import voice_notes
 
 STEM_CHOICES = ("other", "vocals", "piano", "guitar", "mix")  # "mix" = sem separação
@@ -47,8 +50,9 @@ STYLE_CHOICES = ("auto", *fidelity.PRESETS)
 # noteblock = como os conversores de Minecraft: uma batida por tique, nas 25 notas do note block
 # vocalpitch = melodia cantada medida direto na música pelo RMVPE (só áudio)
 # mt3 = transcrição de vários instrumentos com o YourMT3+ (só áudio)
-METHOD_CHOICES = ("melody", "exact", "noteblock", "vocalpitch", "mt3")
-AUDIO_ONLY = ("exact", "vocalpitch", "mt3")
+# auto = se a música é cantada, a voz separada com os instrumentos nas pausas; senão, transcrição
+METHOD_CHOICES = ("melody", "exact", "noteblock", "vocalpitch", "mt3", "auto")
+AUDIO_ONLY = ("exact", "vocalpitch", "mt3", "auto")
 KEEP_PITCH = (
     "exact",
     "vocalpitch",
@@ -61,6 +65,10 @@ MAX_PEAK = -3.0
 OUT_OF_RANGE_WARN = 0.2  # mesmo após transpor, muita nota fora da faixa vira salto de oitava
 MOVED_WARN = 0.05  # acima disso avisa que parte da melodia mudou de oitava para caber na faixa
 FAST_NOTE_MS = 100  # mediana abaixo disso: o arco não tem tempo de formar (Mario ~140 ms)
+
+# modo automático: a música é cantada se a voz separada tem pelo menos esta energia (dB em relação à
+# mixagem). Medido com o Demucs: 13 faixas instrumentais ficaram entre -61 e -28; 6 cantadas, >= -1
+SUNG_DB = -15.0
 
 Progress = Callable[[str], None]
 
@@ -91,6 +99,7 @@ class Result:
     bpm: float | None = (
         None  # áudio com pulso firme: tempo da grade em que as notas foram encaixadas
     )
+    lead: str = ""  # modo automático: "voice" ou "instrument" (de onde veio a melodia)
 
     @property
     def midi(self) -> Path:
@@ -168,7 +177,12 @@ def process(
         origin = separate(source_audio, stem, workdir / "separated", separator)
 
     progress("Extraindo a melodia...")
-    parts_info, chosen_part, bpm = (), None, None
+    parts_info, chosen_part, bpm, lead = (), None, None, ""
+    if method == "auto":
+        sung, backing, length = _find_voice(source_audio, workdir, progress)
+        # sem o Demucs não se sabe se há voz: `lead` fica vazio
+        lead = "voice" if sung else "instrument" if can_separate() else ""
+        progress("Extraindo a melodia...")
     if is_midi:
         parts = read_parts(origin)
         if trimmed:
@@ -199,8 +213,10 @@ def process(
         segments = skyline(drop_ghost_notes(notes), 1, 0.06, 0.02)
         if method == "noteblock":
             segments = noteblock_style(segments, nbs_tick(origin))
-    elif method in ("exact", "noteblock", "vocalpitch"):
-        if method == "exact":
+    elif method in ("exact", "noteblock", "vocalpitch") or lead == "voice":
+        if lead == "voice":  # a voz manda; introdução, solo e ponte vêm da transcrição
+            segments = fill_pauses(sung, lead_line(notes_from(backing)), length)
+        elif method == "exact":
             segments = voice_notes(origin)
         elif method == "vocalpitch":
             progress("Medindo a melodia cantada (RMVPE; 1ª vez baixa o modelo, 362 MB)...")
@@ -243,7 +259,8 @@ def process(
     segments = transpose(segments, shift)
     out_of_range = out_of_range_fraction(segments, min_hz, max_hz)
     shifted = segments
-    if out_of_range or method not in KEEP_PITCH:  # voz dentro da faixa: nenhuma nota sai do lugar
+    # voz dentro da faixa: nenhuma nota sai do lugar
+    if out_of_range or (method not in KEEP_PITCH and lead != "voice"):
         segments = contour_fold(segments, min_hz, max_hz, profile.notes if profile else ())
     moved = _moved_fraction(shifted, segments)
 
@@ -297,7 +314,26 @@ def process(
         style=key,
         fidelity=info,
         bpm=bpm,
+        lead=lead,
     )
+
+
+def _find_voice(audio: Path, workdir: Path, progress: Progress) -> tuple[list, Path, float]:
+    """(notas cantadas, áudio sem a voz, duração em s); sem notas se a música é instrumental.
+
+    Sem o Demucs (imagem lite) não dá para saber se há voz: um medidor de altura rodando na
+    mixagem acha "voz" também em música instrumental. Aí fica a transcrição de sempre.
+    """
+    if not can_separate():
+        return [], audio, 0.0
+    progress("Separando a voz com Demucs (CPU, pode levar minutos)...")
+    voice = separate(audio, "vocals", workdir / "separated")
+    sung, mix = (decode_mono(p, 16000) for p in (voice, audio))
+    length = len(mix) / 16000
+    energy, total = float(np.mean(sung**2)), float(np.mean(mix**2))
+    if energy <= total * 10 ** (SUNG_DB / 10):
+        return [], audio, length
+    return voice_notes(voice), voice.with_name("no_vocals.wav"), length
 
 
 def fidelity_info(table: list, auto: "fidelity.Style") -> dict:

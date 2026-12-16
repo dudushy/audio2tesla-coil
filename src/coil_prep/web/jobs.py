@@ -81,6 +81,7 @@ class Job:
                 "duty": r.duty,
                 "gate": r.gate,
                 "fidelity": r.fidelity,
+                "lead": r.lead,
                 "bpm": round(r.bpm, 1) if r.bpm else None,
             }
         return data

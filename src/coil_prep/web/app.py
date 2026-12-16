@@ -96,6 +96,7 @@ METHOD_LABELS = {
     "exact": "afinação exata",
     "noteblock": "estilo Note Block",
     "vocalpitch": "voz da música (RMVPE)",
+    "auto": "automático",
     "mt3": "YourMT3+",
 }
 
@@ -140,6 +141,10 @@ def batch_plan(
         return f"{text} · {SEPARATOR_LABELS[sep]}" if show_sep and stem != "mix" else text
 
     plan, seen = [], set()
+    if "auto" in methods:  # separa a voz por conta própria: uma variação só, seja qual for a parte
+        text = METHOD_LABELS["auto"]
+        plan.append(("mix", None, "auto", "demucs", text))
+        methods = [m for m in methods if m != "auto"]
     for s in stems:
         for sep in separators:
             # mesmo modelo = mesmo resultado: mix não separa; piano/guitarra só têm um modelo

@@ -197,6 +197,20 @@ def silent_regions(notes: list[Note], end: float, min_gap: float) -> list[tuple[
     return regions
 
 
+def fill_pauses(lead: list[tuple], filler: list[tuple], end: float, min_gap: float = 1.0) -> list:
+    """Segmentos de `lead` (1 voz) com as pausas de >= `min_gap` s preenchidas por `filler`.
+
+    Os segmentos de `filler` são cortados nas bordas da pausa: nunca interrompem a voz principal.
+    """
+    added = []
+    for lo, hi in silent_regions([Note(a, b, p[0]) for a, b, p in lead], end, min_gap):
+        for a, b, p in filler:
+            start, stop = max(a, lo), min(b, hi)
+            if stop - start >= 0.06:
+                added.append((start, stop, p))
+    return sorted([*lead, *added], key=lambda s: s[0])
+
+
 def combine_parts(
     parts: list[MidiPart], min_gap: float = 1.0, rel: float = 0.4, backing_gap: float = 2.0
 ) -> tuple[list[Note], dict[int, float]]:

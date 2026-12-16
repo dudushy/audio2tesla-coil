@@ -56,23 +56,34 @@
         </details>
       </div>
 
+      <fieldset id="preset-box" class="preset">
+        <legend>Quem faz a melodia?</legend>
+        <div class="checks methods">
+          <label><input type="radio" name="preset" value="auto" checked> <span><b>Automático</b><small>segue a voz se a música for cantada; senão, os instrumentos</small></span></label>
+          <label><input type="radio" name="preset" value="voice"> <span><b>Só a voz</b><small>fica em silêncio quando ninguém canta</small></span></label>
+          <label><input type="radio" name="preset" value="instrument"> <span><b>Instrumentos</b><small>gera duas versões: uma da música inteira e outra sem voz, baixo e bateria</small></span></label>
+          <label id="preset-custom" class="hidden"><input type="radio" name="preset" value="custom"> <span><b>Personalizado</b><small>o que está marcado nas opções avançadas</small></span></label>
+        </div>
+      </fieldset>
+
       <button class="primary" id="go" type="submit">Gerar</button>
 
       <details class="opts">
-        <summary>Opções: formas de conversão, variações e trecho</summary>
+        <summary>Opções avançadas e trecho</summary>
         <label id="methods-label">Formas de conversão (marque várias para comparar)</label>
         <div class="checks methods" id="methods" role="group" aria-labelledby="methods-label">
-          <label><input type="checkbox" value="melody" checked> <span><b>Transcrição de notas</b><small>reconhece as notas da música e encaixa no ritmo (padrão)</small></span></label>
+          <label><input type="checkbox" value="auto" checked> <span><b>Automático</b><small>voz quando há canto, instrumentos no resto; escolhe a parte sozinho (só áudio)</small></span></label>
+          <label><input type="checkbox" value="melody"> <span><b>Transcrição de notas</b><small>reconhece as notas da música e encaixa no ritmo</small></span></label>
           <label><input type="checkbox" value="exact"> <span><b>Afinação exata</b><small>uma voz ou instrumento solo, na frequência em que foi tocado (só áudio)</small></span></label>
           <label><input type="checkbox" value="vocalpitch"> <span><b>Voz da música (RMVPE)</b><small>mede a melodia cantada direto na música, na afinação em que foi cantada (só áudio; 1ª vez baixa 362 MB)</small></span></label>
           <label><input type="checkbox" value="mt3"> <span><b>YourMT3+</b><small>transcrição de vários instrumentos mais precisa que a padrão, porém lenta em CPU (só áudio; 1ª vez baixa 536 MB)</small></span></label>
           <label><input type="checkbox" value="noteblock"> <span><b>Estilo Note Block (Minecraft)</b><small>uma batida por tique (0,1 s), nas 25 notas do note block</small></span></label>
-          <label><input type="checkbox" value="all" checked> <span><b>Todas as trilhas misturadas</b><small>só para .mid e .nbs: mistura as trilhas em vez de escolher a melodia</small></span></label>
+          <label><input type="checkbox" value="all"> <span><b>Todas as trilhas misturadas</b><small>só para .mid e .nbs: mistura as trilhas em vez de escolher a melodia</small></span></label>
         </div>
         <label id="stems-label">Partes da música (só áudio)</label>
         <div class="checks" id="stems" role="group" aria-labelledby="stems-label">
-          <label><input type="checkbox" value="other" checked> other · melodia em sintes</label>
-          <label><input type="checkbox" value="vocals" checked> vocals · voz cantada</label>
+          <label><input type="checkbox" value="other"> other · melodia em sintes</label>
+          <label><input type="checkbox" value="vocals"> vocals · voz cantada</label>
           <label><input type="checkbox" value="piano"> piano</label>
           <label><input type="checkbox" value="guitar"> guitar · guitarra/violão</label>
           <label><input type="checkbox" value="mix" checked> mix · sem separar</label>
@@ -95,7 +106,7 @@
     </form>
   </details>
 
-  <p id="status" class="hidden" aria-live="polite"></p>
+  <p id="status" class="hidden"></p>
 
   <section id="batch" class="hidden" aria-labelledby="batch-h">
     <h2 id="batch-h">Variações <span id="batch-src" class="muted" style="font-weight:400"></span></h2>
@@ -111,19 +122,28 @@ const cards = new Map();  // job id -> {el, status}
 
 const boxes = () => [...document.querySelectorAll("#stems input, #methods input, #seps input")];
 const picked = (id) => [...document.querySelectorAll(`#${id} input:checked`)].map((c) => c.value);
-let saved = null;  // marcações de antes de ir para a gravação
-// cantarolar é uma voz só: afinação exata, sem separar; música tocando segue as opções de um link
-function optionsForKind() {
-  const hum = document.querySelector("input[name=kind]:checked").value === "hum";
-  const stems = hum ? ["mix"] : ["other", "vocals", "mix"];
+// marca as opções avançadas correspondentes a uma escolha simples
+function check(methods, stems) {
+  for (const c of document.querySelectorAll("#methods input")) c.checked = methods.includes(c.value);
   for (const c of document.querySelectorAll("#stems input")) c.checked = stems.includes(c.value);
   for (const c of document.querySelectorAll("#seps input")) c.checked = c.value === "demucs";
-  for (const c of document.querySelectorAll("#methods input")) c.checked = hum ? c.value === "exact" : c.value === "melody";
   countVariations();
+}
+let custom = null;  // marcações do "Personalizado", para voltar a elas depois de gravar ou enviar .mid
+const PRESETS = { auto: [["auto"], ["mix"]], voice: [["exact"], ["vocals"]], instrument: [["melody"], ["mix", "other"]] };
+// um arquivo de notas não tem voz nem partes: vale transcrição + todas as trilhas
+function applyPreset() {
+  const notes = isNotesFile(), hum = mode === "mic" && document.querySelector("input[name=kind]:checked").value === "hum";
+  $("preset-box").classList.toggle("hidden", notes || hum);
+  const preset = document.querySelector("input[name=preset]:checked").value;
+  if (notes) check(["melody", "all"], ["mix"]);
+  else if (hum) check(["exact"], ["mix"]);  // uma voz só: afinação exata, sem separar
+  else if (preset !== "custom") check(...PRESETS[preset]);
+  else { boxes().forEach((c, i) => { c.checked = custom[i]; }); countVariations(); }
 }
 const isNotesFile = () => mode === "file" && /\.(midi?|nbs)$/i.test(($("file").files[0] || {}).name || "");
 // mostra no botão quantas variações serão geradas
-const AUDIO_ONLY = ["exact", "vocalpitch", "mt3"];
+const AUDIO_ONLY = ["exact", "vocalpitch", "mt3", "auto"];
 // mesmo modelo = mesmo resultado (como no servidor): conta só as combinações diferentes
 function modelFor(stem, sep) {
   if (stem === "mix") return "none";
@@ -137,27 +157,33 @@ function countVariations() {
   if (isNotesFile()) n = methods.filter((m) => !AUDIO_ONLY.includes(m)).length;
   else {
     const combos = new Set(stems.flatMap((s) => seps.map((sep) => s + ":" + modelFor(s, sep))));
-    n = combos.size * methods.filter((m) => m !== "all").length;
+    n = combos.size * methods.filter((m) => m !== "all" && m !== "auto").length + (methods.includes("auto") ? 1 : 0);
   }
   $("go").textContent = n > 1 ? `Gerar ${n} variações` : "Gerar";
   return n;
 }
-for (const c of boxes()) c.addEventListener("change", countVariations);
-$("file").addEventListener("change", countVariations);
+// mexeu nas opções avançadas: a escolha simples passa a ser "Personalizado"
+for (const c of boxes()) c.addEventListener("change", () => {
+  $("preset-custom").classList.remove("hidden");
+  document.querySelector("input[name=preset][value=custom]").checked = true;
+  custom = boxes().map((b) => b.checked);
+  countVariations();
+});
+for (const r of document.querySelectorAll("input[name=preset]")) r.addEventListener("change", applyPreset);
+$("file").addEventListener("change", applyPreset);
 function setMode(m) {
-  if (m === "mic" && mode !== "mic") { saved = boxes().map((c) => c.checked); mode = m; optionsForKind(); }
-  if (m !== "mic" && mode === "mic") { stopRecording(); boxes().forEach((c, i) => { c.checked = saved[i]; }); }
+  if (m !== "mic" && mode === "mic") stopRecording();
   mode = m;
   for (const t of ["mic", "url", "file"]) {
     $("tab-" + t).setAttribute("aria-pressed", m === t);
     $("box-" + t).classList.toggle("hidden", m !== t);
   }
-  countVariations();
+  applyPreset();
 }
 $("tab-mic").onclick = () => setMode("mic");
 $("tab-url").onclick = () => setMode("url");
 $("tab-file").onclick = () => setMode("file");
-for (const r of document.querySelectorAll("input[name=kind]")) r.onchange = optionsForKind;
+for (const r of document.querySelectorAll("input[name=kind]")) r.onchange = applyPreset;
 
 // --- microfone ---------------------------------------------------------------------------------
 const MAX_REC = 600;  // s, como no servidor
@@ -269,6 +295,7 @@ function showStatus(text, isError) {
   s.textContent = "";
   if (!isError) { const sp = document.createElement("span"); sp.className = "spin"; s.appendChild(sp); }
   s.appendChild(document.createTextNode(text));
+  announce(text);
 }
 
 // "1:30" ou "90" -> segundos; vazio -> null; inválido -> NaN
@@ -365,6 +392,7 @@ async function poll() {
   const by = (s) => b.jobs.filter((j) => j.status === s).length;
   const waiting = by("queued");
   $("batch-count").textContent = `${by("done")} prontas · ${by("running") ? "1 gerando · " : ""}${waiting} na fila${by("error") ? ` · ${by("error")} com erro` : ""}${by("canceled") ? ` · ${by("canceled")} canceladas` : ""}`;
+  announce($("batch-count").textContent);
   $("cancel").classList.toggle("hidden", !waiting);
   if (b.jobs.some((j) => j.status === "queued" || j.status === "running")) timer = setTimeout(poll, 1000);
 }
@@ -405,7 +433,7 @@ function fill(card, j) {
   }
   if (j.status === "error") { card.appendChild(el("p", "error", "Erro: " + j.error)); return; }
   const r = j.result;
-  const a = el("audio"); a.controls = true; a.preload = "none";
+  const a = el("audio"); a.setAttribute("aria-label", `Melodia: ${j.variant || j.stem}`); a.controls = true; a.preload = "none";
   a.src = `/api/jobs/${j.id}/audio/result`;
   a.addEventListener("play", () => { for (const o of document.querySelectorAll("audio")) if (o !== a) o.pause(); });
   card.appendChild(a);
@@ -413,6 +441,7 @@ function fill(card, j) {
   const info = [`${r.segments} trechos`, `${r.min_hz}–${r.max_hz} Hz`];
   if (preset && preset.scores) info.push(`parecença ${Math.round(preset.scores.total * 100)}%`);
   if (r.bpm) info.push(`${r.bpm} BPM`);
+  if (r.lead) info.push(r.lead === "voice" ? "melodia da voz" : "sem voz detectada");
   card.appendChild(el("p", "muted", info.join(" · ")));
   const w = el("p", "");
   if (r.overlap_warning) w.appendChild(badge("polifônica", "bad"));
@@ -431,7 +460,7 @@ function fill(card, j) {
   const save = el("button", "", "Salvar avaliação"); save.style.marginTop = "6px"; save.style.width = "100%";
   tagBox.append(sel, save);
   card.appendChild(tagBox);
-  const msg = el("p", "muted"); msg.style.margin = "0";
+  const msg = el("p", "muted"); msg.style.margin = "0"; msg.setAttribute("role", "status");
   card.appendChild(msg);
   const send = async (rating, tag) => {
     try {

@@ -35,6 +35,11 @@ DEFAULT_STEM = "other"  # melhor na Blue (melodia em sintes); em música cantada
 DEFAULT_DIR = Path("separated")  # já está no .gitignore
 
 
+def can_separate() -> bool:
+    """O Demucs está instalado? (a imagem lite não tem)"""
+    return importlib.util.find_spec("demucs") is not None
+
+
 def model_for(stem: str, separator: str = "demucs") -> str:
     """Nome do modelo que separa `stem` com o `separator` escolhido (também a pasta do cache)."""
     if separator not in SEPARATOR_CHOICES:
@@ -67,7 +72,7 @@ def separate(
 
 
 def _demucs(src: Path, stem: str, out_dir: Path, model: str, target: Path) -> Path:
-    if importlib.util.find_spec("demucs") is None:
+    if not can_separate():
         raise RuntimeError(
             "Demucs não instalado. Instale o extra: pip install -e '.[separate]' "
             "(no Docker: rebuild com WITH_SEPARATE=1)\n"
