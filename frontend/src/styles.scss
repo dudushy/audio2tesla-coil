@@ -2,6 +2,29 @@
 @use '@shyland-dev/ui/styles/global';
 @use 'coil' as *;
 
+// Computador: os tamanhos padrão da lib ficam grandes em monitores altos, então textos, botões e ícones
+// usam menos unidades. A unidade é a mesma, e tudo continua crescendo com a tela.
+// O --shy-text-md também é a fonte do html e, pelo rem, entra na própria unidade: mexer nele muda a escala toda.
+:root {
+  @include desktop {
+    --shy-text-xs: calc(var(--shy-responsive-unit) * 5.6);
+    --shy-text-sm: calc(var(--shy-responsive-unit) * 5.9);
+    --shy-text-md: calc(var(--shy-responsive-unit) * 6.1);
+    --shy-text-lg: calc(var(--shy-responsive-unit) * 6.9);
+    --shy-text-xl: calc(var(--shy-responsive-unit) * 7.8);
+    --shy-text-2xl: calc(var(--shy-responsive-unit) * 9.2);
+    --shy-text-3xl: calc(var(--shy-responsive-unit) * 11.5);
+    --shy-text-4xl: calc(var(--shy-responsive-unit) * 13.5);
+    --shy-text-5xl: calc(var(--shy-responsive-unit) * 18);
+    --shy-size-control-sm: calc(var(--shy-responsive-unit) * 12);
+    --shy-size-control-md: calc(var(--shy-responsive-unit) * 15);
+    --shy-size-control-lg: calc(var(--shy-responsive-unit) * 18);
+    --shy-size-icon-sm: calc(var(--shy-responsive-unit) * 4.75);
+    --shy-size-icon-md: calc(var(--shy-responsive-unit) * 6.25);
+    --shy-size-icon-lg: calc(var(--shy-responsive-unit) * 8);
+  }
+}
+
 // Página: coluna central com o espaço padrão entre blocos. Complementa .shy-container e .shy-stack.
 .page {
   --shy-stack-gap: var(--shy-space-8);
