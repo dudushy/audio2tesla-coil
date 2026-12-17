@@ -5,7 +5,7 @@ export interface Pick {
   separators: readonly string[];
 }
 
-export type Preset = 'auto' | 'voice' | 'instrument' | 'custom';
+export type Preset = 'auto' | 'smart' | 'voice' | 'instrument' | 'custom';
 
 const make = (methods: string[], stems: string[]): Pick => ({
   methods,
@@ -15,6 +15,7 @@ const make = (methods: string[], stems: string[]): Pick => ({
 
 export const PRESETS: Record<Exclude<Preset, 'custom'>, Pick> = {
   auto: make(['auto'], ['mix']),
+  smart: make(['smart'], ['mix']),
   voice: make(['exact'], ['vocals']),
   instrument: make(['melody'], ['mix', 'other']),
 };
@@ -36,7 +37,11 @@ function modelFor(stem: string, separator: string): string {
   return separator;
 }
 
+/** Variações do lote inteligente (as mesmas de `SMART_AUDIO` e `SMART_NOTES` no servidor). */
+export const SMART_COUNT = { audio: 6, notes: 4 };
+
 export function countVariations(pick: Pick, notesFile: boolean): number {
+  if (pick.methods.includes('smart')) return notesFile ? SMART_COUNT.notes : SMART_COUNT.audio;
   if (notesFile) return pick.methods.filter((m) => !AUDIO_ONLY.has(m)).length;
   const combos = new Set(
     pick.stems.flatMap((stem) => pick.separators.map((sep) => `${stem}:${modelFor(stem, sep)}`)),

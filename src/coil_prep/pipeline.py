@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from . import arrange, fidelity, mt3, rmvpe
+from . import grade as grading
 from . import notes as notes_mod
 from .analysis import analyze
 from .calibrate import write_mono_wav
@@ -101,6 +102,7 @@ class Result:
         None  # áudio com pulso firme: tempo da grade em que as notas foram encaixadas
     )
     lead: str = ""  # modo automático: "voice" ou "instrument" (de onde veio a melodia)
+    grade: float | None = None  # nota comum entre as formas (ver `grade.py`); None = não medida
 
     @property
     def midi(self) -> Path:
@@ -124,6 +126,7 @@ def process(
     end: float | None = None,
     method: str = "melody",
     separator: str = "demucs",
+    graded: bool = False,
 ) -> Result:
     """`source` é URL http(s) ou caminho de áudio/.mid. Saída em workdir/output/<nome>.wav.
 
@@ -134,6 +137,7 @@ def process(
     `method` (ver METHOD_CHOICES): "exact" é para uma voz só (cantarolar, assobiar) e mede a
     frequência exata de cada nota (sem transcritor, grade rítmica ou arredondar para o semitom);
     "noteblock" converte como os conversores de músicas para Minecraft.
+    `graded`: mede a nota comum entre as formas (no áudio, separa a voz se ainda não separou).
     """
     if method not in METHOD_CHOICES:
         raise ValueError(f"forma de conversão inválida: {method}")
@@ -281,6 +285,17 @@ def process(
         bass = arrange.fold_bass(bass, min_hz, max_hz, profile.notes if profile else ())
         segments = arrange.weave_bass(segments, bass, on_grid=bpm is not None)
 
+    grade = None
+    if graded:
+        progress("Dando a nota...")
+        if is_midi:
+            auto_notes, _ = combine_parts(parts)
+            ref = grading.reference_notes(skyline(drop_ghost_notes(auto_notes), 1, 0.06, 0.02))
+        else:
+            span = None if end is None else end - start
+            ref = grading.reference_audio(_melody_reference(source_audio, workdir), pre, span)
+        grade = round(grading.score(ref, segments), 3)
+
     progress("Gerando a onda quadrada...")
     suffix = f".t{chosen_part}" if chosen_part is not None and part is not None else ""
     if method != "melody":  # cada forma de conversão tem o próprio arquivo
@@ -332,6 +347,7 @@ def process(
         fidelity=info,
         bpm=bpm,
         lead=lead,
+        grade=grade,
     )
 
 
@@ -355,12 +371,25 @@ def _find_voice(audio: Path, workdir: Path, progress: Progress) -> tuple[list, P
         return [], audio, 0.0
     progress("Separando a voz com Demucs (CPU, pode levar minutos)...")
     voice = separate(audio, "vocals", workdir / "separated")
-    sung, mix = (decode_mono(p, 16000) for p in (voice, audio))
-    length = len(mix) / 16000
-    energy, total = float(np.mean(sung**2)), float(np.mean(mix**2))
-    if energy <= total * 10 ** (SUNG_DB / 10):
+    sung, length = _is_sung(voice, audio)
+    if not sung:
         return [], audio, length
     return voice_notes(voice), voice.with_name("no_vocals.wav"), length
+
+
+def _is_sung(voice: Path, audio: Path) -> tuple[bool, float]:
+    """(a voz separada tem energia de canto, duração da música em s)."""
+    sung, mix = (decode_mono(p, 16000) for p in (voice, audio))
+    energy, total = float(np.mean(sung**2)), float(np.mean(mix**2))
+    return energy > total * 10 ** (SUNG_DB / 10), len(mix) / 16000
+
+
+def _melody_reference(audio: Path, workdir: Path) -> Path:
+    """Referência da nota comum: a voz separada se a música é cantada; senão, a mixagem."""
+    if not can_separate():
+        return audio
+    voice = separate(audio, "vocals", workdir / "separated")
+    return voice if _is_sung(voice, audio)[0] else audio
 
 
 def fidelity_info(table: list, auto: "fidelity.Style") -> dict:

@@ -112,6 +112,16 @@ Forma de conversão inspirada nas versões "1 bit" de músicas conhecidas: um so
 
 Código: `src/coil_prep/arrange.py`.
 
+### Inteligente (testa várias e dá nota)
+
+Em **Quem faz a melodia?**, a opção **Inteligente** gera 6 versões da mesma música com formas diferentes: **automático**, **melodia + baixo**, **vocals · afinação exata**, **vocals · transcrição**, **other · transcrição** e **mix · estilo Note Block**. Cada uma recebe uma **nota de 0 a 10**, e o cartão com a maior ganha o selo **maior nota**. Demora bem mais que uma versão só, mas o Demucs separa a música uma vez e as outras versões reaproveitam a separação. Sem o Demucs (imagem leve) são 3 versões, todas da mixagem: transcrição, afinação exata e Note Block. Para `.mid`/`.nbs` (pela API) são trilhas automáticas, todas as trilhas, Note Block e melodia + baixo.
+
+- **A nota é a mesma régua para todas.** A parecença de cada cartão compara o resultado com a parte que ele usou, então não serve para comparar formas. A nota compara todas com uma referência só: a voz separada, se a música é cantada; senão, a mixagem. Em `.mid`/`.nbs`, a referência é a melodia automática do arquivo. A cada 23 ms, a referência dá a nota mais forte (soma dos harmônicos, em qualquer oitava). A nota é a parte do tempo em que a bobina toca essa nota, ou fica em silêncio quando a melodia some.
+- **Medições** (14 trechos do Vocadito cantados e os mesmos trechos tocados por um instrumento sintético, os dois com acompanhamento). Ficar com a forma de maior nota deixou a bobina **62%** do tempo na nota certa, contra 48% usando sempre o automático (+14 pontos ±5); o máximo possível, escolhendo sempre a melhor, era 65%. Ficou igual ou melhor que o automático em 25 de 28 trechos. Na música cantada o ganho é pequeno (79% contra 76%); no instrumental é grande (45% contra 19%), porque o automático transcreve os instrumentos e pega notas do acompanhamento. A parecença antiga não serviu como régua: correlação ~0 com o acerto.
+- É uma medida automática, não substitui o ouvido: ouça as versões antes de escolher.
+
+Código: `src/coil_prep/grade.py`.
+
 ### Estilo da onda (timbre)
 
 Uma quadrada monofônica tem timbre fixo; o que dá para variar é o **duty** (largura do pulso, muda os harmônicos) e a **articulação** (quanto de cada nota soa: legato x staccato). Depois de gerar, o app mede a parecença do WAV com o original (o áudio/stem, ou as notas do `.mid`): nota certa, início das notas, envelope de energia e brilho (centroide espectral), e escolhe o melhor entre alguns presets. O padrão é sempre o clássico (quadrada de 50%, a onda que a bobina já tocou bem); o preset "Automático" usa o melhor score da busca e os demais ficam para experimentar em "Estilo da onda". O score é um proxy medido no computador, **não** substitui o teste de ouvido (duty ≠ 50% e notas encurtadas ainda não foram validados na bobina). Código: `src/coil_prep/fidelity.py`.

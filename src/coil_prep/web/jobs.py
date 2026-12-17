@@ -41,6 +41,7 @@ class Job:
     end: float | None = None
     method: str = "melody"  # forma de conversão (ver pipeline.METHOD_CHOICES)
     separator: str = "demucs"  # separador das partes (ver separate.SEPARATOR_CHOICES)
+    graded: bool = False  # lote inteligente: mede a nota comum entre as formas
     created: float = field(default_factory=lambda: __import__("time").time())
 
     def to_dict(self) -> dict:
@@ -83,6 +84,7 @@ class Job:
                 "fidelity": r.fidelity,
                 "lead": r.lead,
                 "bpm": round(r.bpm, 1) if r.bpm else None,
+                "grade": r.grade,
             }
         return data
 
@@ -106,6 +108,7 @@ class JobManager:
         variant: str = "",
         method: str = "melody",
         separator: str = "demucs",
+        graded: bool = False,
     ) -> Job:
         label = source if is_url(source) else Path(source).name
         job = Job(
@@ -119,6 +122,7 @@ class JobManager:
             end=end,
             method=method,
             separator=separator,
+            graded=graded,
         )
         with self._lock:
             self._jobs[job.id] = job
@@ -191,6 +195,8 @@ class JobManager:
                 extra |= {"method": job.method}
             if job.separator != "demucs":
                 extra |= {"separator": job.separator}
+            if job.graded:
+                extra |= {"graded": True}
             job.result = self.process_fn(
                 source,
                 self.data_dir,

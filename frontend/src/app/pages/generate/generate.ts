@@ -144,6 +144,12 @@ export class Generate {
   protected readonly suggestion = computed(() =>
     (this.state()?.ratings ?? 0) > 0 ? this.state()?.suggestion : null,
   );
+  /** Lote inteligente: a variação pronta com a maior nota (só com duas ou mais para comparar). */
+  protected readonly bestId = computed(() => {
+    const graded = this.jobs().filter((j) => j.status === 'done' && j.result?.grade != null);
+    if (graded.length < 2) return null;
+    return graded.reduce((a, b) => ((b.result?.grade ?? 0) > (a.result?.grade ?? 0) ? b : a)).id;
+  });
   private readonly by = (status: JobStatus) => this.jobs().filter((j) => j.status === status).length;
   protected readonly waiting = computed(() => this.by('queued'));
   protected readonly summary = computed(() => {
@@ -193,7 +199,9 @@ export class Generate {
 
   /** Mexeu nas opções avançadas: a escolha simples passa a ser "Personalizado". */
   protected toggle(list: keyof Pick, value: string, on: boolean): void {
-    const pick = this.pick();
+    // o inteligente escolhe as próprias formas: mexer nelas volta para a escolha manual
+    const current = this.pick();
+    const pick = { ...current, methods: current.methods.filter((m) => m !== 'smart') };
     const next = { ...pick, [list]: on ? [...pick[list], value] : pick[list].filter((v) => v !== value) };
     if (!this.showPresets()) {
       this.override.set(next);

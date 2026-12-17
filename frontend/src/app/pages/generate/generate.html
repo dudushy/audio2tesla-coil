@@ -251,6 +251,7 @@
           <coil-variation-card
             [job]="job"
             [suggested]="!!suggestion() && job.stem === suggestion()"
+            [best]="job.id === bestId()"
             [tags]="state()?.tags ?? []"
             (rated)="refreshState()"
           />
@@ -259,6 +260,12 @@
       <p class="muted small">
         Ouça cada uma, avalie e abra a melhor no editor. As avaliações ensinam o app a sugerir o melhor som.
       </p>
+      @if (bestId()) {
+        <p class="muted small">
+          A nota (0 a 10) é a parte do tempo em que a bobina toca a nota mais forte da melodia, ou fica em silêncio
+          quando ela some. É uma medida automática: ouça antes de escolher.
+        </p>
+      }
     </section>
   }
 </div>

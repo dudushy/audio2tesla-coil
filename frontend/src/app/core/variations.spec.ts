@@ -32,4 +32,9 @@ describe('countVariations', () => {
     expect(countVariations(pick, false)).toBe(4);
     expect(countVariations({ ...pick, methods: ['melobass'] }, true)).toBe(1);
   });
+
+  it('o inteligente tem um número fixo de variações', () => {
+    expect(countVariations(PRESETS.smart, false)).toBe(6);
+    expect(countVariations(PRESETS.smart, true)).toBe(4);
+  });
 });

@@ -49,6 +49,8 @@ export interface JobResult {
   fidelity: { presets?: StylePreset[] } | null;
   lead: 'voice' | 'instrument' | '';
   bpm: number | null;
+  /** Nota comum entre as formas do lote inteligente (0..1); null = não medida. */
+  grade?: number | null;
 }
 
 export interface Job {

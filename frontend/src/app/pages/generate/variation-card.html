@@ -5,6 +5,9 @@
       @if (suggested() && job().status !== 'error') {
         <shy-badge intent="primary"><shy-icon name="star-fill" /> sugerida</shy-badge>
       }
+      @if (best() && job().status === 'done') {
+        <shy-badge intent="success"><shy-icon name="award-fill" /> maior nota</shy-badge>
+      }
     </div>
     @switch (job().status) {
       @case ('canceled') {

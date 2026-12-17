@@ -54,7 +54,7 @@ from ..profile import (
     profile_from_notes,
     save_profile,
 )
-from ..separate import SEPARATOR_CHOICES, model_for
+from ..separate import SEPARATOR_CHOICES, can_separate, model_for
 from .jobs import JobManager
 
 # build do frontend Angular (`npm run build` em frontend/); não vai para o Git
@@ -114,6 +114,31 @@ METHOD_LABELS = {
 
 SEPARATOR_LABELS = {"demucs": "Demucs", "demucs_hq": "Demucs fino", "roformer": "RoFormer"}
 
+# "inteligente": gera as formas que mais acertaram nos testes e dá a mesma nota a todas
+# (ver grade.py); a interface destaca a maior. Sem o Demucs só sobram as que usam a mixagem.
+SMART = "smart"
+SMART_AUDIO = (
+    ("mix", "auto"),
+    ("mix", "melobass"),
+    ("vocals", "exact"),
+    ("vocals", "melody"),
+    ("other", "melody"),
+    ("mix", "noteblock"),
+)
+SMART_LITE = (("mix", "melody"), ("mix", "exact"), ("mix", "noteblock"))
+SMART_NOTES = ("melody", "all", "noteblock", "melobass")
+
+
+def smart_plan(is_notes: bool) -> list[tuple]:
+    if is_notes:
+        return batch_plan(True, ["mix"], list(SMART_NOTES))
+    plan = []
+    for stem, method in SMART_AUDIO if can_separate() else SMART_LITE:
+        whole = method in ("auto", "melobass")
+        label = METHOD_LABELS[method] if whole else f"{stem} · {METHOD_LABELS[method]}"
+        plan.append((stem, None, method, "demucs", label))
+    return plan
+
 
 def batch_plan(
     is_notes: bool, stems: list[str], methods: list[str], separators: tuple = ("demucs",)
@@ -124,6 +149,8 @@ def batch_plan(
     como piano com dois separadores, saem uma vez só). Arquivo de notas (.mid/.nbs): "melody"
     vira trilhas automáticas e "all" (todas as trilhas misturadas); "exact" não se aplica.
     """
+    if SMART in methods:  # o inteligente já escolhe as formas e as partes
+        return smart_plan(is_notes)
     if is_notes:
         names = {
             "melody": [(None, "melody", "trilhas automáticas")],
@@ -373,7 +400,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         chosen = list(dict.fromkeys(m.strip() for m in methods.split(",") if m.strip()))
         if voice:  # atalho antigo: a voz gravada vira uma variação só
             chosen, wanted = ["exact"], ["mix"]
-        if any(m not in (*METHOD_CHOICES, "all") for m in chosen):
+        if any(m not in (*METHOD_CHOICES, "all", SMART) for m in chosen):
             raise HTTPException(422, f"formas de conversão inválidas: {methods}")
         if not chosen:  # padrão de antes: transcrição (+ todas as trilhas em .mid/.nbs)
             chosen = ["melody", "all"] if is_midi else ["melody"]
@@ -382,7 +409,18 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(422, f"separadores inválidos: {separators}")
         plan = batch_plan(is_midi, wanted, chosen, seps)
         made = [
-            jobs.submit(source, s, p, start, end, batch_id, label, method=m, separator=sep)
+            jobs.submit(
+                source,
+                s,
+                p,
+                start,
+                end,
+                batch_id,
+                label,
+                method=m,
+                separator=sep,
+                graded=SMART in chosen,
+            )
             for s, p, m, sep, label in plan
         ]
         return {"id": batch_id, "jobs": [j.to_dict() for j in made]}
@@ -424,6 +462,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             label,
             job.method,
             job.separator,
+            job.graded,
         ).to_dict()
 
     @app.get("/api/jobs/{job_id}")
@@ -740,7 +779,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
     def notes_batch(data: bytes, title: str, ext: str, methods: str) -> dict:
         """Salva um arquivo de notas baixado de um acervo e gera as variações pedidas."""
         chosen = [m.strip() for m in methods.split(",") if m.strip()]
-        if any(m not in (*METHOD_CHOICES, "all") for m in chosen):
+        if any(m not in (*METHOD_CHOICES, "all", SMART) for m in chosen):
             raise HTTPException(422, f"formas de conversão inválidas: {methods}")
         name, _ = safe_name(re.sub(r"[/\\]", " - ", title) + ext)
         dest = data_dir / "input" / f"{name}-{hashlib.sha1(data).hexdigest()[:8]}{ext}"
@@ -748,7 +787,9 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         dest.write_bytes(data)
         batch_id = uuid.uuid4().hex
         made = [
-            jobs.submit(str(dest), s, p, 0.0, None, batch_id, label, method=m)
+            jobs.submit(
+                str(dest), s, p, 0.0, None, batch_id, label, method=m, graded=SMART in chosen
+            )
             for s, p, m, _sep, label in batch_plan(True, ["mix"], chosen or ["melody"])
         ]
         return {"id": batch_id, "jobs": [j.to_dict() for j in made]}

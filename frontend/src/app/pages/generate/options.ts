@@ -6,6 +6,11 @@ export interface Option {
 
 export const PRESET_OPTIONS: Option[] = [
   { value: 'auto', title: 'Automático', about: 'segue a voz se a música for cantada; senão, os instrumentos' },
+  {
+    value: 'smart',
+    title: 'Inteligente (testa várias)',
+    about: 'gera 6 versões com formas diferentes, dá a mesma nota a todas e destaca a maior; bem mais demorado',
+  },
   { value: 'voice', title: 'Só a voz', about: 'fica em silêncio quando ninguém canta' },
   {
     value: 'instrument',
