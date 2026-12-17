@@ -12,11 +12,14 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from . import (
     bitmidi,
     chordpacks,
+    coilmidi,
     lakh,
+    midis101,
     midisite,
     midiworld,
     nbssongs,
     noteblockworld,
+    ringtones,
     scores,
     sitelinks,
     xivmidi,
@@ -43,6 +46,26 @@ SOURCES = {
         "about": "~4 mil arranjos solo (1 voz) de pop, anime e jogos feitos por fãs para os bardos "
         "do FFXIV. Sem licença declarada: uso pessoal.",
         "url": "https://xivmidi.com/files?bandsize=1",
+    },
+    "ringtones": {
+        "label": "Toques de celular (RTTTL)",
+        "kind": "Melodia de 1 voz",
+        "about": "~11 mil toques de celular de pop, rock, jogos e TV (PICAXE e FlipperMusicRTTTL): "
+        "melodias de uma voz feitas para onda quadrada. Sem licença declarada: uso pessoal.",
+        "url": "https://picaxe.com/rtttl-ringtones-for-tune-command/",
+    },
+    "coilmidi": {
+        "label": "MIDIs para bobina e disquete",
+        "kind": "MIDI",
+        "about": "71 MIDIs arranjados para bobina de Tesla (teslaworksumn) e ~280 para drives de "
+        "disquete (coon42): vozes simples, prontas para tocar. Sem licença declarada: uso pessoal.",
+        "url": "https://github.com/teslaworksumn/tesla-coil-midi",
+    },
+    "midis101": {
+        "label": "Midis101",
+        "kind": "MIDI",
+        "about": "~92 mil MIDIs de pop, rock, TV e jogos enviados ao site. Uso pessoal.",
+        "url": "https://www.midis101.com/",
     },
     "midisite": {
         "label": "MIDIsite",
@@ -152,6 +175,60 @@ def _xivmidi(q: str, page: int) -> dict:
                 "type": "generate",
                 "endpoint": "/api/xivmidi/generate",
                 "body": {"id": s["id"], "title": s["title"], "artist": s["artist"]},
+            },
+        }
+        for s in r["results"]
+    ]
+    return {"results": items, "total": None, "has_next": r["has_next"]}
+
+
+def _ringtones(q: str, page: int) -> dict:
+    r = ringtones.search(q, page)
+    items = [
+        {
+            "title": s["title"],
+            "subtitle": s["group"],
+            "detail": "",
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/ringtones/generate",
+                "body": {"id": s["id"]},
+            },
+        }
+        for s in r["results"]
+    ]
+    return {"results": items, "total": r["total"], "has_next": r["has_next"]}
+
+
+def _coilmidi(q: str, page: int) -> dict:
+    r = coilmidi.search(q, page)
+    items = [
+        {
+            "title": s["title"],
+            "subtitle": s["group"],
+            "detail": "",
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/coilmidi/generate",
+                "body": {"source": s["source"], "path": s["path"]},
+            },
+        }
+        for s in r["results"]
+    ]
+    return {"results": items, "total": r["total"], "has_next": r["has_next"]}
+
+
+def _midis101(q: str, page: int) -> dict:
+    r = midis101.search(q, page)
+    items = [
+        {
+            "title": s["title"],
+            "subtitle": "",
+            "detail": "",
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/midis101/generate",
+                "body": {"slug": s["slug"], "title": s["title"]},
             },
         }
         for s in r["results"]
@@ -304,6 +381,9 @@ PROVIDERS = {
     "lakh": _lakh,
     "midiworld": _midiworld,
     "xivmidi": _xivmidi,
+    "ringtones": _ringtones,
+    "coilmidi": _coilmidi,
+    "midis101": _midis101,
     "midisite": _midisite,
     "mcutils": _mcutils,
     "noteblockworld": _noteblockworld,

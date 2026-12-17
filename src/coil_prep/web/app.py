@@ -19,12 +19,15 @@ from pydantic import BaseModel
 from .. import (
     bitmidi,
     chordpacks,
+    coilmidi,
     feedback,
     lakh,
     library,
+    midis101,
     midiworld,
     nbssongs,
     recording,
+    ringtones,
     scores,
     xivmidi,
 )
@@ -187,6 +190,23 @@ class XivMidiIn(BaseModel):
     id: str
     title: str = ""
     artist: str = ""
+    methods: str = "melody,all"
+
+
+class RingtoneIn(BaseModel):
+    id: str  # ver ringtones.index
+    methods: str = "melody,all"
+
+
+class CoilMidiIn(BaseModel):
+    source: str  # "tesla" ou "floppy" (ver coilmidi.REPOS)
+    path: str
+    methods: str = "melody,all"
+
+
+class Midis101In(BaseModel):
+    slug: str  # "91158-dancing-queen"
+    title: str = ""
     methods: str = "melody,all"
 
 
@@ -764,6 +784,40 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(502, "não consegui baixar a música agora") from None
         title = " - ".join(x for x in (body.artist.strip(), body.title.strip()) if x)
         return notes_batch(data, title[:80] or f"xivmidi {body.id[:8]}", ".mid", body.methods)
+
+    @app.post("/api/ringtones/generate")
+    def ringtones_generate(body: RingtoneIn):
+        """Converte o toque RTTTL em .mid de uma voz e gera as variações."""
+        try:
+            title, text = ringtones.get(body.id)
+            data = ringtones.to_midi(text)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar o toque agora") from None
+        return notes_batch(data, title[:80] or "toque", ".mid", body.methods)
+
+    @app.post("/api/coilmidi/generate")
+    def coilmidi_generate(body: CoilMidiIn):
+        """Baixa o MIDI arranjado para bobina/disquete e gera as variações."""
+        try:
+            title, data = coilmidi.download(body.source, body.path)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar a música agora") from None
+        return notes_batch(data, title[:80] or "midi", ".mid", body.methods)
+
+    @app.post("/api/midis101/generate")
+    def midis101_generate(body: Midis101In):
+        """Baixa o .mid do Midis101 e gera as variações."""
+        try:
+            data = midis101.download(body.slug)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar a música agora") from None
+        return notes_batch(data, body.title.strip()[:80] or body.slug, ".mid", body.methods)
 
     @app.post("/api/chords/generate")
     def chords_generate(body: ChordsIn):
