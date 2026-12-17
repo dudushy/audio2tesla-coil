@@ -25,6 +25,9 @@ export const HUM_PICK = make(['exact'], ['mix']);
 
 const AUDIO_ONLY = new Set(['exact', 'vocalpitch', 'mt3', 'auto']);
 
+/** Separam a música por conta própria: uma variação só, seja qual for a parte. */
+const WHOLE_SONG = new Set(['auto', 'melobass']);
+
 /** Mesmo modelo = mesmo resultado: só combinações diferentes contam. */
 function modelFor(stem: string, separator: string): string {
   if (stem === 'mix') return 'none';
@@ -38,6 +41,6 @@ export function countVariations(pick: Pick, notesFile: boolean): number {
   const combos = new Set(
     pick.stems.flatMap((stem) => pick.separators.map((sep) => `${stem}:${modelFor(stem, sep)}`)),
   );
-  const perStem = pick.methods.filter((m) => m !== 'all' && m !== 'auto').length;
-  return combos.size * perStem + (pick.methods.includes('auto') ? 1 : 0);
+  const perStem = pick.methods.filter((m) => m !== 'all' && !WHOLE_SONG.has(m)).length;
+  return combos.size * perStem + pick.methods.filter((m) => WHOLE_SONG.has(m)).length;
 }

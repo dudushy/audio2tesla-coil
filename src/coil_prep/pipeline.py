@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import fidelity, mt3, rmvpe
+from . import arrange, fidelity, mt3, rmvpe
 from . import notes as notes_mod
 from .analysis import analyze
 from .calibrate import write_mono_wav
@@ -40,7 +40,7 @@ from .midi import (
 )
 from .noteblock import NOTE_EXTS, fft_notes, nbs_tick, noteblock_style, read_parts
 from .profile import Profile
-from .separate import SEPARATOR_CHOICES, can_separate, separate
+from .separate import SEPARATOR_CHOICES, can_separate, separate, separate_band
 from .voice import voice_notes
 
 STEM_CHOICES = ("other", "vocals", "piano", "guitar", "mix")  # "mix" = sem separação
@@ -51,7 +51,8 @@ STYLE_CHOICES = ("auto", *fidelity.PRESETS)
 # vocalpitch = melodia cantada medida direto na música pelo RMVPE (só áudio)
 # mt3 = transcrição de vários instrumentos com o YourMT3+ (só áudio)
 # auto = se a música é cantada, a voz separada com os instrumentos nas pausas; senão, transcrição
-METHOD_CHOICES = ("melody", "exact", "noteblock", "vocalpitch", "mt3", "auto")
+# melobass = arranjo "melodia + baixo": como a auto, com a melodia limpa e toques do baixo no meio
+METHOD_CHOICES = ("melody", "exact", "noteblock", "vocalpitch", "mt3", "auto", "melobass")
 AUDIO_ONLY = ("exact", "vocalpitch", "mt3", "auto")
 KEEP_PITCH = (
     "exact",
@@ -178,10 +179,22 @@ def process(
 
     progress("Extraindo a melodia...")
     parts_info, chosen_part, bpm, lead = (), None, None, ""
+    bass: list[tuple] = []  # só na forma "melobass"
+    melody_audio = origin  # de onde sai a melodia tocada por instrumentos
     if method == "auto":
         sung, backing, length = _find_voice(source_audio, workdir, progress)
         # sem o Demucs não se sabe se há voz: `lead` fica vazio
         lead = "voice" if sung else "instrument" if can_separate() else ""
+        progress("Extraindo a melodia...")
+    elif method == "melobass" and not is_midi:
+        if not can_separate():
+            raise ValueError("'melodia + baixo' precisa do Demucs (versão completa do app)")
+        progress("Separando voz, baixo e instrumentos com Demucs (pode levar minutos)...")
+        band = separate_band(source_audio, workdir / "separated")
+        sung, _, length = _find_voice(source_audio, workdir, progress)
+        backing = melody_audio = band["other"]
+        bass = arrange.bass_notes(band["bass"])
+        lead = "voice" if sung else "instrument"
         progress("Extraindo a melodia...")
     if is_midi:
         parts = read_parts(origin)
@@ -213,8 +226,14 @@ def process(
         segments = skyline(drop_ghost_notes(notes), 1, 0.06, 0.02)
         if method == "noteblock":
             segments = noteblock_style(segments, nbs_tick(origin))
+        elif method == "melobass":  # as notas do arquivo são exatas: só entra o baixo, sem limpeza
+            main = chosen_part if part is not None else max(used, key=used.get, default=None)
+            low = arrange.bass_part(parts, main)
+            bass = arrange.lowest_line(low.notes) if low else []
     elif method in ("exact", "noteblock", "vocalpitch") or lead == "voice":
         if lead == "voice":  # a voz manda; introdução, solo e ponte vêm da transcrição
+            if method == "melobass":
+                sung = arrange.clean_melody(sung)
             segments = fill_pauses(sung, lead_line(notes_from(backing)), length)
         elif method == "exact":
             segments = voice_notes(origin)
@@ -225,34 +244,27 @@ def process(
             segments = noteblock_style(fft_notes(origin))
         notes = [Note(a, b, p[0]) for a, b, p in segments]
         if pre or end is not None:  # tira a margem do trecho, como no áudio
-            stop = math.inf if end is None else end - start
-            segments = [
-                (max(a - pre, 0.0), min(b - pre, stop), p)
-                for a, b, p in segments
-                if min(b - pre, stop) - max(a - pre, 0.0) >= 0.03
-            ]
+            segments = _cut_margin(segments, pre, start, end)
     else:
         if method == "mt3":
             progress("Transcrevendo com o YourMT3+ (lento em CPU; 1ª vez baixa o modelo)...")
             notes = mt3.transcribe_notes(origin)
         else:
-            notes = notes_from(origin)
+            notes = notes_from(melody_audio)
         segments = lead_line(notes)
+        if method == "melobass":
+            segments = arrange.clean_melody(segments)
         # transcrição de áudio: o ritmo sai torto (início das notas ±50 ms, notas quebradas ao
         # acaso); se a música tem pulso firme, as notas são encaixadas na grade dele
         grid = tempo_grid(notes, beat_period(source_audio)) if segments else None
         if grid:
             segments = to_grid(segments, *grid)
+            bass = to_grid(bass, *grid)
             bpm = 60.0 / grid[0]
             while bpm >= 180:  # a grade é uma subdivisão da batida; BPM plausível para o .mid
                 bpm /= 2
         if pre or end is not None:  # tira a margem: o tempo volta a contar do início do trecho
-            stop = math.inf if end is None else end - start
-            segments = [
-                (max(a - pre, 0.0), min(b - pre, stop), p)
-                for a, b, p in segments
-                if min(b - pre, stop) - max(a - pre, 0.0) >= 0.03
-            ]
+            segments = _cut_margin(segments, pre, start, end)
     if not segments:
         raise ValueError("nenhuma nota detectada; tente outro som (stem) ou outro arquivo")
     shift = best_shift(segments, min_hz, max_hz)
@@ -263,6 +275,11 @@ def process(
     if out_of_range or (method not in KEEP_PITCH and lead != "voice"):
         segments = contour_fold(segments, min_hz, max_hz, profile.notes if profile else ())
     moved = _moved_fraction(shifted, segments)
+    if bass:
+        if not is_midi and (pre or end is not None):
+            bass = _cut_margin(bass, pre, start, end)
+        bass = arrange.fold_bass(bass, min_hz, max_hz, profile.notes if profile else ())
+        segments = arrange.weave_bass(segments, bass, on_grid=bpm is not None)
 
     progress("Gerando a onda quadrada...")
     suffix = f".t{chosen_part}" if chosen_part is not None and part is not None else ""
@@ -316,6 +333,16 @@ def process(
         bpm=bpm,
         lead=lead,
     )
+
+
+def _cut_margin(segments: list[tuple], pre: float, start: float, end: float | None) -> list[tuple]:
+    """Tira a margem cortada além do trecho pedido: o tempo volta a contar do início do trecho."""
+    stop = math.inf if end is None else end - start
+    return [
+        (max(a - pre, 0.0), min(b - pre, stop), p)
+        for a, b, p in segments
+        if min(b - pre, stop) - max(a - pre, 0.0) >= 0.03
+    ]
 
 
 def _find_voice(audio: Path, workdir: Path, progress: Progress) -> tuple[list, Path, float]:

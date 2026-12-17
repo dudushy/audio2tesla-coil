@@ -104,6 +104,7 @@ METHOD_LABELS = {
     "noteblock": "estilo Note Block",
     "vocalpitch": "voz da música (RMVPE)",
     "auto": "automático",
+    "melobass": "melodia + baixo",
     "mt3": "YourMT3+",
 }
 
@@ -125,11 +126,13 @@ def batch_plan(
             "melody": [(None, "melody", "trilhas automáticas")],
             "all": [(-1, "melody", "todas as trilhas")],
             "noteblock": [(None, "noteblock", "estilo Note Block")],
+            "melobass": [(None, "melobass", "melodia + baixo")],
         }
         plan = [("mix", p, m, "demucs", lb) for k in methods for p, m, lb in names.get(k, [])]
         if not plan:
             raise HTTPException(
-                422, "para .mid/.nbs escolha transcrição, todas as trilhas ou Note Block"
+                422,
+                "para .mid/.nbs escolha transcrição, melodia + baixo, todas as trilhas ou Note Block",
             )
         return plan
     methods = [m for m in methods if m != "all"]
@@ -148,10 +151,10 @@ def batch_plan(
         return f"{text} · {SEPARATOR_LABELS[sep]}" if show_sep and stem != "mix" else text
 
     plan, seen = [], set()
-    if "auto" in methods:  # separa a voz por conta própria: uma variação só, seja qual for a parte
-        text = METHOD_LABELS["auto"]
-        plan.append(("mix", None, "auto", "demucs", text))
-        methods = [m for m in methods if m != "auto"]
+    for m in ("auto", "melobass"):  # separam por conta própria: uma variação só, qualquer a parte
+        if m in methods:
+            plan.append(("mix", None, m, "demucs", METHOD_LABELS[m]))
+    methods = [m for m in methods if m not in ("auto", "melobass")]
     for s in stems:
         for sep in separators:
             # mesmo modelo = mesmo resultado: mix não separa; piano/guitarra só têm um modelo

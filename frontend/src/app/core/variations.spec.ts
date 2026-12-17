@@ -26,4 +26,10 @@ describe('countVariations', () => {
     const pick = { methods: ['auto', 'melody'], stems: ['mix', 'other'], separators: ['demucs'] };
     expect(countVariations(pick, false)).toBe(3);
   });
+
+  it('gera melodia + baixo uma vez, como o automático', () => {
+    const pick = { methods: ['auto', 'melobass', 'melody'], stems: ['mix', 'other'], separators: ['demucs'] };
+    expect(countVariations(pick, false)).toBe(4);
+    expect(countVariations({ ...pick, methods: ['melobass'] }, true)).toBe(1);
+  });
 });

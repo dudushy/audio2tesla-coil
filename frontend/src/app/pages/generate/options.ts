@@ -20,6 +20,11 @@ export const METHOD_OPTIONS: Option[] = [
     title: 'Automático',
     about: 'voz quando há canto, instrumentos no resto; escolhe a parte sozinho (só áudio)',
   },
+  {
+    value: 'melobass',
+    title: 'Melodia + baixo (estilo 1 bit)',
+    about: 'como o automático, com as frases ligadas e toques do baixo nas pausas e notas longas; uma voz só',
+  },
   { value: 'melody', title: 'Transcrição de notas', about: 'reconhece as notas da música e encaixa no ritmo' },
   {
     value: 'exact',

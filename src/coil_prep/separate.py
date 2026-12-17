@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 from .downloads import fetch
+from .ffmpeg import run_ffmpeg
 
 STEMS = ("vocals", "other", "bass", "drums", "piano", "guitar")
 SEPARATOR_CHOICES = ("demucs", "demucs_hq", "roformer")
@@ -71,7 +72,26 @@ def separate(
     return _demucs(src, stem, out_dir, model, target)
 
 
-def _demucs(src: Path, stem: str, out_dir: Path, model: str, target: Path) -> Path:
+def separate_band(src: Path, out_dir: Path = DEFAULT_DIR) -> dict[str, Path]:
+    """Voz, baixo, bateria e o resto ("other") numa passada só do Demucs: {parte: WAV}.
+
+    Custa o mesmo que separar só a voz. Também grava a soma sem a voz (`no_vocals.wav`), que o
+    modo automático procura ao lado da voz já separada.
+    """
+    stems = {s: stem_path(src, s, out_dir) for s in ("vocals", "drums", "bass", "other")}
+    backing = stems["vocals"].with_name("no_vocals.wav")
+    if not all(p.exists() for p in stems.values()):
+        _demucs(src, None, out_dir, MODEL, stems["vocals"])
+    if not backing.exists():
+        inputs = [a for s in ("drums", "bass", "other") for a in ("-i", str(stems[s]))]
+        partial = backing.with_name("no_vocals.part.wav")
+        run_ffmpeg(["-y", *inputs, "-filter_complex", "amix=inputs=3:normalize=0", str(partial)])
+        partial.replace(backing)
+    return stems
+
+
+def _demucs(src: Path, stem: str | None, out_dir: Path, model: str, target: Path) -> Path:
+    """Separa `stem` do resto, ou as 4 partes se `stem` é None."""
     if not can_separate():
         raise RuntimeError(
             "Demucs não instalado. Instale o extra: pip install -e '.[separate]' "
@@ -80,7 +100,7 @@ def _demucs(src: Path, stem: str, out_dir: Path, model: str, target: Path) -> Pa
         )
     cmd = [
         sys.executable, "-m", "demucs", "-d", "cpu", "-n", model,
-        "--two-stems", stem, "-o", str(out_dir), str(src),
+        *(["--two-stems", stem] if stem else []), "-o", str(out_dir), str(src),
     ]  # fmt: skip
     # saída capturada: o TUI ocupa o terminal, então o Demucs não pode escrever nele
     result = subprocess.run(cmd, check=False, capture_output=True, text=True)
