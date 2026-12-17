@@ -38,9 +38,12 @@ def test_pipeline_grades_against_the_mix_without_demucs(tmp_path, monkeypatch):
     song = np.concatenate([sine(440, 0.6, 0.5), sine(523.25, 0.6, 0.5), sine(659.26, 0.6, 0.5)])
     write_wav(tmp_path / "a.wav", song)
     graded = pipeline.process(str(tmp_path / "a.wav"), tmp_path / "w", None, "mix",
-                              method="exact", graded=True)  # fmt: skip
-    plain = pipeline.process(str(tmp_path / "a.wav"), tmp_path / "w", None, "mix", method="exact")
-    assert graded.grade is not None and graded.grade > 0.7
+                              method="noteblock", graded=True)  # fmt: skip
+    plain = pipeline.process(
+        str(tmp_path / "a.wav"), tmp_path / "w", None, "mix", method="noteblock"
+    )
+    # Note Block toca batidas de 0,1 s com folga entre elas: acerta as notas, não todo o tempo
+    assert graded.grade is not None and graded.grade > 0.4
     assert plain.grade is None
 
 
