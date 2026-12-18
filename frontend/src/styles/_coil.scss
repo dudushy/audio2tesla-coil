@@ -1,37 +1,49 @@
-// Recortes de tela do app, sem unidade de comprimento: só a proporção da janela e o tipo de ponteiro.
+// Recortes de tela do app. A largura vem dos breakpoints da lib (`up`/`down`, a exceção que pode ter
+// px: @media não aceita var()); nenhuma medida em px fica neste projeto.
+//
+// Antes os recortes usavam só a proporção da janela. No celular, com as barras do navegador abertas,
+// a janela fica proporcionalmente mais larga e caía no layout de tablet (menu no topo, maior que a
+// tela, empurrando a página para o lado). A largura não muda com as barras.
+@use '@shyland-dev/ui/styles/breakpoints' as bp;
 
-/// Celular em pé.
+/// Celular em pé: menos de 600 de largura.
 @mixin phone {
-  @media (max-aspect-ratio: 3/5) {
+  @include bp.down('sm') {
     @content;
   }
 }
 
-/// Tablet em pé (entre o celular e as telas largas).
+/// Tablet em pé e janelas médias: entre o celular e as telas largas.
 @mixin tablet {
-  @media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 5/4) {
-    @content;
+  @include bp.up('sm') {
+    @include bp.down('md') {
+      @content;
+    }
   }
 }
 
 /// Celular deitado: quase sem altura, então só o essencial fica na tela.
 @mixin phone-landscape {
   @media (pointer: coarse) and (min-aspect-ratio: 17/10) {
-    @content;
+    @include bp.down('lg') {
+      @content;
+    }
   }
 }
 
-/// Telas largas (duas colunas).
+/// Telas largas (duas colunas): 840 ou mais de largura.
 @mixin wide {
-  @media (min-aspect-ratio: 5/4) {
+  @include bp.up('md') {
     @content;
   }
 }
 
 /// Computador: tela larga com mouse (tablet deitado fica de fora).
 @mixin desktop {
-  @media (pointer: fine) and (min-aspect-ratio: 5/4) {
-    @content;
+  @media (pointer: fine) {
+    @include bp.up('md') {
+      @content;
+    }
   }
 }
 
