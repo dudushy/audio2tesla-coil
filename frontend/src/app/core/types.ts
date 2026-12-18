@@ -68,6 +68,8 @@ export interface Job {
 export interface Batch {
   id: string;
   jobs: Job[];
+  /** Nome legível da música (sem o hash do arquivo); vazio = link ainda não baixado. */
+  title?: string;
 }
 
 export interface Profile {
@@ -127,6 +129,30 @@ export interface LibrarySource {
   total?: number | null;
   has_next?: boolean;
   error?: string | null;
+}
+
+/** Prateleira da biblioteca: o que é mais baixado em um acervo. */
+export interface Shelf {
+  id: string;
+  title: string;
+  about: string;
+  source: string;
+  results: LibraryItem[];
+  error?: string | null;
+}
+
+/** Música já usada (acervo, link, arquivo ou gravação), guardada no servidor. */
+export interface HistoryEntry {
+  id: string;
+  kind: 'acervo' | 'link' | 'arquivo' | 'gravação';
+  title: string;
+  origin: string;
+  used: number;
+  uses: number;
+  url: string;
+  /** O arquivo está no servidor: gerar de novo não baixa nada. */
+  cached: boolean;
+  available: boolean;
 }
 
 export interface Piece {

@@ -29,13 +29,27 @@ import { LibraryRow } from './library-row';
           <shy-badge>{{ source().kind }}</shy-badge>
           <span class="muted small">{{ count() }}</span>
         </div>
-        <p class="muted small">{{ source().about }}</p>
+        @if (!limit()) {
+          <p class="muted small">{{ source().about }}</p>
+        }
         <div role="list" [attr.aria-label]="'Resultados de ' + source().label">
-          @for (item of items(); track $index) {
+          @for (item of shown(); track $index) {
             <coil-library-row [item]="item" (lookup)="lookup.emit($event)" />
           }
         </div>
-        @if (hasNext()) {
+        @if (limit() && items().length > limit()!) {
+          <button
+            shyButton
+            type="button"
+            variant="outline"
+            intent="neutral"
+            [block]="true"
+            [attr.aria-label]="'Ver todos os resultados de ' + source().label"
+            (click)="expand.emit(source().id)"
+          >
+            Ver todos ({{ count() }})
+          </button>
+        } @else if (hasNext()) {
           <button
             shyButton
             type="button"
@@ -59,11 +73,21 @@ export class SourceCard {
   readonly source = input.required<LibrarySource>();
   readonly query = input.required<string>();
   readonly lookup = output<string>();
+  /** Na visão "Todos": quantos mostrar; o resto fica atrás de "Ver todos". */
+  readonly limit = input<number | null>(null);
+  readonly expand = output<string>();
 
   protected readonly items = linkedSignal(() => this.source().results);
   protected readonly hasNext = linkedSignal(() => !!this.source().has_next);
-  private readonly page = linkedSignal({ source: this.source, computation: () => 0 });
+  private readonly page = linkedSignal({
+    source: this.source,
+    computation: () => 0,
+  });
   protected readonly loading = signal(false);
+  protected readonly shown = computed(() => {
+    const max = this.limit();
+    return max ? this.items().slice(0, max) : this.items();
+  });
   protected readonly count = computed(() => {
     const shown = this.items().length;
     const total = this.source().total;

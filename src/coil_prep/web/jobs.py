@@ -96,6 +96,7 @@ class JobManager:
         self._pool = ThreadPoolExecutor(max_workers=1)
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._lock = threading.Lock()
+        self.on_done: list[Callable[[Job], None]] = []  # chamados quando um job termina bem
 
     def submit(
         self,
@@ -214,3 +215,8 @@ class JobManager:
             job.message = "Falhou"
             return
         job.status, job.message = "done", "Pronto"
+        for hook in self.on_done:
+            try:
+                hook(job)
+            except Exception:  # noqa: BLE001, S110 - o histórico nunca derruba um job pronto
+                pass

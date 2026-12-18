@@ -7,6 +7,8 @@ sem derrubar as outras. Todos os resultados vêm no mesmo formato, com a origem 
 - "link": o site não permite baixar automaticamente; abre a página para baixar e enviar.
 """
 
+import re
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
 from . import (
@@ -426,3 +428,164 @@ def search(q: str, source: str | None = None, page: int = 0) -> dict:
                 SOURCES[s] | {"id": s, "results": [], "error": "demorou demais para responder"}
             )
     return {"query": q, "sources": out}
+
+
+# --- biblioteca sem busca: prateleiras com o que é mais baixado em cada acervo ---
+
+POPULAR_TTL = 6 * 3600.0  # s; o ranking dos sites muda devagar
+_popular_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _downloads(n) -> str:
+    return f"{n:,} downloads".replace(",", ".") if n else ""
+
+
+def _shelf_week() -> list[dict]:
+    return [
+        {
+            "title": s["title"],
+            "subtitle": "",
+            "detail": _downloads(s["downloads"]) + " no total",  # o ranking é da semana
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/midis101/generate",
+                "body": {"slug": s["slug"], "title": s["title"]},
+            },
+        }
+        for s in midis101.popular()
+    ]
+
+
+def _shelf_solo() -> list[dict]:
+    return [
+        {
+            "title": s["title"],
+            "subtitle": s["artist"],
+            "detail": " · ".join(
+                x for x in (_downloads(s.get("downloads")), *s["instruments"]) if x
+            ),
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/xivmidi/generate",
+                "body": {"id": s["id"], "title": s["title"], "artist": s["artist"]},
+            },
+        }
+        for s in xivmidi.popular()
+    ]
+
+
+def _shelf_coil() -> list[dict]:
+    return [
+        {
+            "title": s["title"],
+            "subtitle": "",
+            "detail": "",
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/coilmidi/generate",
+                "body": {"source": s["source"], "path": s["path"]},
+            },
+        }
+        for s in coilmidi.index()
+        if s["source"] == "tesla"
+    ]
+
+
+def _shelf_classic() -> list[dict]:
+    return [
+        {
+            "title": p["title"],
+            "subtitle": p["composer"],
+            "detail": "melodia conferida",
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/scores/generate",
+                "body": {"file": p["file"], "title": p["title"], "part": p["part"]},
+            },
+        }
+        for p in scores.FEATURED
+    ]
+
+
+def _shelf_bitmidi() -> list[dict]:
+    return [
+        {
+            "title": re.sub(r"\.midi?$", "", s["name"], flags=re.IGNORECASE),
+            "subtitle": "",
+            "detail": "",
+            "action": {"type": "link", "url": s["url"]},
+        }
+        for s in bitmidi.popular()
+    ]
+
+
+SHELVES = {
+    "week": (
+        "Mais baixadas da semana",
+        "O top da semana no Midis101 (MIDI completo; o app tira a melodia).",
+        "midis101",
+        _shelf_week,
+    ),
+    "solo": (
+        "Arranjos de 1 voz mais baixados",
+        "Os arranjos solo mais baixados do XIVMIDI: já são uma voz só, soam limpos na bobina.",
+        "xivmidi",
+        _shelf_solo,
+    ),
+    "coil": (
+        "Feitas para bobina de Tesla",
+        "MIDIs arranjados para bobinas musicais (teslaworksumn/tesla-coil-midi).",
+        "coilmidi",
+        _shelf_coil,
+    ),
+    "classic": (
+        "Clássicas famosas",
+        "Peças do Mutopia com a trilha da melodia já escolhida (domínio público e CC).",
+        "mutopia",
+        _shelf_classic,
+    ),
+    "bitmidi": (
+        "Populares no BitMidi",
+        "Só link: o site não permite baixar automaticamente. Abra, baixe o .mid e envie.",
+        "bitmidi",
+        _shelf_bitmidi,
+    ),
+}
+
+
+def _shelf(key: str) -> dict:
+    title, about, source, build = SHELVES[key]
+    info = {"id": key, "title": title, "about": about, "source": SOURCES[source]["label"]}
+    hit = _popular_cache.get(key)
+    if hit and time.monotonic() - hit[0] < POPULAR_TTL:
+        return hit[1]
+    try:
+        items = build()
+    except Exception:  # noqa: BLE001 - site fora do ar ou HTML mudou: só esta prateleira falha
+        return info | {"results": [], "error": "fonte indisponível agora"}
+    data = info | {"results": items}
+    if items:  # prateleira vazia (HTML mudou?) é tentada de novo na próxima visita
+        _popular_cache[key] = (time.monotonic(), data)
+    return data
+
+
+def popular() -> dict:
+    """Todas as prateleiras em paralelo; a que demorar aparece com erro, sem segurar as outras."""
+    futures = {k: _pool.submit(_shelf, k) for k in SHELVES}
+    wait(futures.values(), timeout=TIMEOUT)
+    shelves = []
+    for k, f in futures.items():
+        title, about, source, _ = SHELVES[k]
+        shelves.append(
+            f.result()
+            if f.done()
+            else {
+                "id": k,
+                "title": title,
+                "about": about,
+                "source": SOURCES[source]["label"],
+                "results": [],
+                "error": "demorou demais para responder",
+            }
+        )
+    return {"shelves": shelves}

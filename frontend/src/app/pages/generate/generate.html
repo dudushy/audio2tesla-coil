@@ -235,7 +235,7 @@
       <div class="batch-head">
         <div>
           <h2 id="h-batch" class="shy-h3">Variações</h2>
-          <p class="muted source">{{ jobs()[0]?.source }}</p>
+          <p class="muted source">{{ batchTitle() || jobs()[0]?.source }}</p>
         </div>
         <div class="shy-cluster">
           <span class="muted">{{ summary() }}</span>

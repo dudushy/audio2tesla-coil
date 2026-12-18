@@ -172,6 +172,7 @@ def test_xivmidi_parse_cards_and_pagination():
         "artist": "Tangerine Kitty",
         "instruments": ["Harp"],
         "players": 1,
+        "downloads": None,
     }
     assert r["results"][1]["title"] == "Rock & roll" and r["results"][1]["artist"] == ""
 

@@ -4,6 +4,10 @@
   --shy-stack-gap: calc(var(--shy-responsive-unit) * 6);
 }
 
+.tight {
+  --shy-stack-gap: calc(var(--shy-responsive-unit) * 2);
+}
+
 .panel {
   padding-top: calc(var(--shy-responsive-unit) * 8);
 }
@@ -19,15 +23,34 @@
   column-gap: calc(var(--shy-responsive-unit) * 4);
 }
 
-.steps {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  row-gap: calc(var(--shy-responsive-unit) * 8);
-  column-gap: calc(var(--shy-responsive-unit) * 8);
+// Sugestões, buscas recentes e filtro por acervo: quebram linha em vez de estourar a tela.
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: calc(var(--shy-responsive-unit) * 3);
+  row-gap: calc(var(--shy-responsive-unit) * 3);
 
-  @include wide {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  > span {
+    flex-basis: 100%;
+
+    @include wide {
+      flex-basis: auto;
+    }
+  }
+}
+
+// Filtro por acervo no celular: uma faixa que rola para o lado, em vez de 8 linhas de botões.
+.filters {
+  @include phone {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: calc(var(--shy-responsive-unit) * 2);
+    scrollbar-width: thin;
+
+    > * {
+      flex-shrink: 0;
+    }
   }
 }
 
@@ -38,7 +61,13 @@
   align-items: start;
 }
 
-.pieces {
-  --shy-grid-min: calc(var(--shy-responsive-unit) * 110);
+.shelves {
+  --shy-grid-min: calc(var(--shy-responsive-unit) * 150);
   --shy-grid-gap: calc(var(--shy-responsive-unit) * 6);
+
+  align-items: start;
+}
+
+h2[tabindex='-1']:focus {
+  outline-style: none;
 }

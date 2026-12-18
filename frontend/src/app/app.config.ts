@@ -3,6 +3,15 @@ import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from 
 import { provideShyIcons, provideShySnackbar, provideShyTheme } from '@shyland-dev/ui';
 import {
   iconArrowCounterclockwise,
+  iconAwardFill,
+  iconClockHistory,
+  iconCollection,
+  iconFileEarmarkMusic,
+  iconLink45deg,
+  iconMusicNote,
+  iconStars,
+  iconUpload,
+  iconXLg,
   iconArrowClockwise,
   iconArrowLeft,
   iconArrowRepeat,
@@ -51,6 +60,15 @@ export const appConfig: ApplicationConfig = {
     // Só os ícones usados entram no bundle.
     provideShyIcons(
       iconArrowCounterclockwise,
+      iconAwardFill,
+      iconClockHistory,
+      iconCollection,
+      iconFileEarmarkMusic,
+      iconLink45deg,
+      iconMusicNote,
+      iconStars,
+      iconUpload,
+      iconXLg,
       iconArrowClockwise,
       iconArrowLeft,
       iconArrowRepeat,

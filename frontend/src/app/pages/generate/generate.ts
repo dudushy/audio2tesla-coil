@@ -139,6 +139,7 @@ export class Generate {
   protected readonly sending = signal(false);
   protected readonly jobs = signal<Job[]>([]);
   protected readonly batchId = signal<string | null>(null);
+  protected readonly batchTitle = signal('');
   protected readonly showForm = signal(true);
   protected readonly state = signal<AppState | null>(null);
   protected readonly suggestion = computed(() =>
@@ -333,6 +334,7 @@ export class Generate {
     this.status.set(null);
     this.batchId.set(batch.id);
     this.jobs.set(batch.jobs);
+    this.batchTitle.set(batch.title ?? '');
     storage.set(BATCH_KEY, batch.id);
     // com resultado na tela, o formulário recolhe e as variações sobem para o topo
     this.showForm.set(false);
@@ -387,6 +389,7 @@ export class Generate {
       this.status.set(null);
     }
     this.jobs.set(batch.jobs);
+    if (batch.title) this.batchTitle.set(batch.title);
     if (batch.jobs.some((j) => j.status === 'queued' || j.status === 'running')) this.schedule(1000);
   }
 

@@ -14,7 +14,13 @@ import { Movements } from './movements';
   template: `
     @switch (item().action.type) {
       @case ('link') {
-        <a class="open" target="_blank" rel="noopener noreferrer" [href]="link()" [attr.aria-label]="'Abrir ' + item().title + ' no site'">
+        <a
+          class="open"
+          target="_blank"
+          rel="noopener noreferrer"
+          [href]="link()"
+          [attr.aria-label]="'Abrir ' + item().title + ' no site'"
+        >
           <shy-icon name="box-arrow-up-right" />
         </a>
       }
@@ -22,7 +28,7 @@ import { Movements } from './movements';
         <button
           shyIconButton
           type="button"
-          variant="soft"
+          [variant]="reason() ? 'soft' : 'solid'"
           [intent]="reason() ? 'neutral' : 'primary'"
           [label]="(reason() ? 'Indisponível: ' : 'Gerar ') + item().title"
           [disabled]="!!reason() || launcher.busy() || !!members()"
@@ -108,9 +114,7 @@ export class LibraryRow {
     const action = this.item().action;
     return action.type === 'movements' ? action.file : '';
   });
-  protected readonly extra = computed(() =>
-    [this.item().subtitle, this.item().detail].filter(Boolean).join(' · '),
-  );
+  protected readonly extra = computed(() => [this.item().subtitle, this.item().detail].filter(Boolean).join(' · '));
 
   protected async start(): Promise<void> {
     const { action, title } = this.item();

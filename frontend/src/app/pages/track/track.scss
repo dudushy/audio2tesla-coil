@@ -66,6 +66,19 @@
   column-gap: calc(var(--shy-responsive-unit) * 10);
 }
 
+// Ferramentas em grupos que não se partem: no celular viram linhas arrumadas (tocar e modo + grade;
+// edição + zoom) em vez de quebrar no meio de um grupo.
+.tools {
+  column-gap: calc(var(--shy-responsive-unit) * 8);
+}
+
+.tool-group {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: calc(var(--shy-responsive-unit) * 3);
+}
+
 .snap {
   width: calc(var(--shy-responsive-unit) * 72);
 }

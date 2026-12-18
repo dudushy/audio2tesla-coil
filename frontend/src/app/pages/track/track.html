@@ -39,40 +39,42 @@
           <section class="editor" aria-labelledby="h-editor">
             <h2 id="h-editor" class="shy-h4">Editor de notas</h2>
             <div class="tools" role="group" aria-label="Ferramentas do editor">
-              <button
-                #playButton
-                shyIconButton
-                type="button"
-                variant="solid"
-                intent="primary"
-                [label]="playing() ? 'Pausar' : 'Tocar'"
-                shyTooltip="Espaço"
-                (click)="togglePlay()"
-              >
-                <shy-icon [name]="playing() ? 'pause-fill' : 'play-fill'" />
-              </button>
-              <button
-                shyButton
-                type="button"
-                intent="neutral"
-                [variant]="tool() === 'select' ? 'solid' : 'outline'"
-                [attr.aria-pressed]="tool() === 'select'"
-                shyTooltip="Tecla E. Arraste para selecionar várias"
-                (click)="roll()?.setTool('select')"
-              >
-                <shy-icon slot="start" name="cursor" /><span class="long">Selecionar</span>
-              </button>
-              <button
-                shyButton
-                type="button"
-                intent="neutral"
-                [variant]="tool() === 'draw' ? 'solid' : 'outline'"
-                [attr.aria-pressed]="tool() === 'draw'"
-                shyTooltip="Tecla P. Arraste para criar uma nota"
-                (click)="roll()?.setTool('draw')"
-              >
-                <shy-icon slot="start" name="pencil" /><span class="long">Desenhar</span>
-              </button>
+              <div class="tool-group" role="group" aria-label="Tocar e modo">
+                <button
+                  #playButton
+                  shyIconButton
+                  type="button"
+                  variant="solid"
+                  intent="primary"
+                  [label]="playing() ? 'Pausar' : 'Tocar'"
+                  shyTooltip="Espaço"
+                  (click)="togglePlay()"
+                >
+                  <shy-icon [name]="playing() ? 'pause-fill' : 'play-fill'" />
+                </button>
+                <button
+                  shyButton
+                  type="button"
+                  intent="neutral"
+                  [variant]="tool() === 'select' ? 'solid' : 'outline'"
+                  [attr.aria-pressed]="tool() === 'select'"
+                  shyTooltip="Tecla E. Arraste para selecionar várias"
+                  (click)="roll()?.setTool('select')"
+                >
+                  <shy-icon slot="start" name="cursor" /><span class="long">Selecionar</span>
+                </button>
+                <button
+                  shyButton
+                  type="button"
+                  intent="neutral"
+                  [variant]="tool() === 'draw' ? 'solid' : 'outline'"
+                  [attr.aria-pressed]="tool() === 'draw'"
+                  shyTooltip="Tecla P. Arraste para criar uma nota"
+                  (click)="roll()?.setTool('draw')"
+                >
+                  <shy-icon slot="start" name="pencil" /><span class="long">Desenhar</span>
+                </button>
+              </div>
               <shy-select
                 class="snap"
                 label="Grade"
@@ -80,27 +82,31 @@
                 [value]="snap()"
                 (valueChange)="setSnap($event)"
               />
-              <button shyIconButton type="button" variant="outline" label="Desfazer" shyTooltip="Ctrl+Z" (click)="roll()?.undo()">
-                <shy-icon name="arrow-counterclockwise" />
-              </button>
-              <button shyIconButton type="button" variant="outline" label="Refazer" shyTooltip="Ctrl+Shift+Z" (click)="roll()?.redo()">
-                <shy-icon name="arrow-clockwise" />
-              </button>
-              <button shyIconButton type="button" variant="outline" label="Duplicar seleção" shyTooltip="Ctrl+D" (click)="roll()?.duplicate()">
-                <shy-icon name="copy" />
-              </button>
-              <button shyIconButton type="button" variant="outline" intent="danger" label="Excluir seleção" shyTooltip="Delete" (click)="roll()?.deleteSelected()">
-                <shy-icon name="trash" />
-              </button>
-              <button shyIconButton type="button" variant="outline" label="Diminuir zoom" shyTooltip="Ctrl+roda do mouse" (click)="roll()?.zoom(1 / 1.3)">
-                <shy-icon name="zoom-out" />
-              </button>
-              <button shyIconButton type="button" variant="outline" label="Aumentar zoom" shyTooltip="Ctrl+roda do mouse" (click)="roll()?.zoom(1.3)">
-                <shy-icon name="zoom-in" />
-              </button>
-              <button shyIconButton type="button" variant="outline" label="Ajustar a música à tela" shyTooltip="Tecla F" (click)="roll()?.fit()">
-                <shy-icon name="arrows-expand-vertical" />
-              </button>
+              <div class="tool-group" role="group" aria-label="Edição">
+                <button shyIconButton type="button" variant="outline" label="Desfazer" shyTooltip="Ctrl+Z" (click)="roll()?.undo()">
+                  <shy-icon name="arrow-counterclockwise" />
+                </button>
+                <button shyIconButton type="button" variant="outline" label="Refazer" shyTooltip="Ctrl+Shift+Z" (click)="roll()?.redo()">
+                  <shy-icon name="arrow-clockwise" />
+                </button>
+                <button shyIconButton type="button" variant="outline" label="Duplicar seleção" shyTooltip="Ctrl+D" (click)="roll()?.duplicate()">
+                  <shy-icon name="copy" />
+                </button>
+                <button shyIconButton type="button" variant="outline" intent="danger" label="Excluir seleção" shyTooltip="Delete" (click)="roll()?.deleteSelected()">
+                  <shy-icon name="trash" />
+                </button>
+              </div>
+              <div class="tool-group" role="group" aria-label="Zoom">
+                <button shyIconButton type="button" variant="outline" label="Diminuir zoom" shyTooltip="Ctrl+roda do mouse" (click)="roll()?.zoom(1 / 1.3)">
+                  <shy-icon name="zoom-out" />
+                </button>
+                <button shyIconButton type="button" variant="outline" label="Aumentar zoom" shyTooltip="Ctrl+roda do mouse" (click)="roll()?.zoom(1.3)">
+                  <shy-icon name="zoom-in" />
+                </button>
+                <button shyIconButton type="button" variant="outline" label="Ajustar a música à tela" shyTooltip="Tecla F" (click)="roll()?.fit()">
+                  <shy-icon name="arrows-expand-vertical" />
+                </button>
+              </div>
             </div>
             <div class="toggles">
               <shy-checkbox [(checked)]="preview">Ouvir nota ao editar</shy-checkbox>

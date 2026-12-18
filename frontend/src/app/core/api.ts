@@ -50,6 +50,10 @@ export class Api {
     return this.send<T>('PUT', url, data);
   }
 
+  async remove(url: string): Promise<void> {
+    await this.request(url, { method: 'DELETE' });
+  }
+
   async upload(form: FormData): Promise<Batch> {
     return (await this.request('/api/batches', { method: 'POST', body: form })).json();
   }

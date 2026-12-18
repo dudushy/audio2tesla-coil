@@ -21,6 +21,7 @@ from .. import (
     chordpacks,
     coilmidi,
     feedback,
+    history,
     lakh,
     library,
     midis101,
@@ -197,6 +198,10 @@ def batch_plan(
     return plan
 
 
+class HistoryIn(BaseModel):
+    methods: str = ""  # vazio = o padrão de Gerar; "smart" = inteligente
+
+
 class ProfileIn(BaseModel):
     min_hz: float | None = None
     max_hz: float | None = None
@@ -276,6 +281,18 @@ def pretty_title(job) -> str:
     stem = re.sub(r"(-[0-9a-f]{8})?(\.rec)?$", "", stem)
     stem = stem.replace("_", " ").strip() or "melodia"
     return f"{stem} - {job.variant}" if job.variant else stem
+
+
+def display_title(name: str) -> str:
+    """Nome de arquivo do app -> título: "Blue_(Da_Ba_Dee)-1a2b3c4d.mid" -> "Blue (Da Ba Dee)".
+
+    Também tira o id do vídeo ("[dQw4w9WgXcQ]"), a marca de gravação e o trecho cortado.
+    """
+    stem = Path(name).stem
+    stem = re.sub(r"\.[\d.]+-(fim|[\d.]+)$", "", stem)  # trecho: "<nome>.30-90"
+    stem = re.sub(r"(-[0-9a-f]{8})?(\.rec)?$", "", stem)
+    stem = re.sub(r"\s*\[[\w-]+\]$", "", stem)
+    return stem.replace("_", " ").strip() or "melodia"
 
 
 def profile_payload(p: Profile) -> dict:
@@ -396,7 +413,6 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(422, f"stems inválidos: {stems}")
         check_span(start, end)
         source, is_midi = await save_source(url, file, is_recording)
-        batch_id = uuid.uuid4().hex
         chosen = list(dict.fromkeys(m.strip() for m in methods.split(",") if m.strip()))
         if voice:  # atalho antigo: a voz gravada vira uma variação só
             chosen, wanted = ["exact"], ["mix"]
@@ -407,23 +423,15 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         seps = tuple(dict.fromkeys(x.strip() for x in separators.split(",") if x.strip()))
         if not seps or any(x not in SEPARATOR_CHOICES for x in seps):
             raise HTTPException(422, f"separadores inválidos: {separators}")
-        plan = batch_plan(is_midi, wanted, chosen, seps)
-        made = [
-            jobs.submit(
-                source,
-                s,
-                p,
-                start,
-                end,
-                batch_id,
-                label,
-                method=m,
-                separator=sep,
-                graded=SMART in chosen,
-            )
-            for s, p, m, sep, label in plan
-        ]
-        return {"id": batch_id, "jobs": [j.to_dict() for j in made]}
+        batch = submit_batch(source, is_midi, wanted, chosen, seps, start, end)
+        if is_recording:
+            kind, title = "gravação", "Gravação de " + time.strftime("%d/%m às %H:%M")
+        elif url.strip():
+            kind, title = "link", url.strip()
+        else:
+            kind, title = "arquivo", display_title(Path(source).name)
+        history.record(data_dir, kind, source, title)
+        return batch
 
     @app.get("/api/batches")
     def recent_batches():
@@ -441,7 +449,17 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         made = jobs.batch_jobs(batch_id)
         if not made:
             raise HTTPException(404, "lote não encontrado")
-        return {"id": batch_id, "source": made[0].source, "jobs": [j.to_dict() for j in made]}
+        first = made[0]
+        original = first.result.original if first.result else None
+        title = display_title(original.name if original else first.source)
+        if is_url(first.source) and not original:
+            title = ""  # o título do vídeo só se sabe depois de baixar
+        return {
+            "id": batch_id,
+            "source": first.source,
+            "title": title,
+            "jobs": [j.to_dict() for j in made],
+        }
 
     @app.post("/api/jobs/{job_id}/part")
     def redo_with_part(job_id: str, body: PartIn):
@@ -774,9 +792,9 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(422, str(e)) from None
         except OSError:
             raise HTTPException(502, "não consegui baixar a música agora") from None
-        return notes_batch(data, Path(body.name).stem, ".nbs", body.methods)
+        return notes_batch(data, Path(body.name).stem, ".nbs", body.methods, "MC Utils")
 
-    def notes_batch(data: bytes, title: str, ext: str, methods: str) -> dict:
+    def notes_batch(data: bytes, title: str, ext: str, methods: str, origin: str = "") -> dict:
         """Salva um arquivo de notas baixado de um acervo e gera as variações pedidas."""
         chosen = [m.strip() for m in methods.split(",") if m.strip()]
         if any(m not in (*METHOD_CHOICES, "all", SMART) for m in chosen):
@@ -785,14 +803,40 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         dest = data_dir / "input" / f"{name}-{hashlib.sha1(data).hexdigest()[:8]}{ext}"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
+        history.record(data_dir, "acervo", str(dest), title, origin)
+        return submit_batch(str(dest), True, ["mix"], chosen or ["melody"])
+
+    def submit_batch(
+        source: str,
+        is_notes: bool,
+        stems: list[str],
+        chosen: list[str],
+        seps: tuple = ("demucs",),
+        start: float = 0.0,
+        end: float | None = None,
+    ) -> dict:
         batch_id = uuid.uuid4().hex
         made = [
             jobs.submit(
-                str(dest), s, p, 0.0, None, batch_id, label, method=m, graded=SMART in chosen
+                source,
+                s,
+                p,
+                start,
+                end,
+                batch_id,
+                label,
+                method=m,
+                separator=sep,
+                graded=SMART in chosen,
             )
-            for s, p, m, _sep, label in batch_plan(True, ["mix"], chosen or ["melody"])
+            for s, p, m, sep, label in batch_plan(is_notes, stems, chosen, seps)
         ]
         return {"id": batch_id, "jobs": [j.to_dict() for j in made]}
+
+    @app.get("/api/library/popular")
+    def library_popular():
+        """Biblioteca sem busca: o que é mais baixado em cada acervo, em prateleiras."""
+        return library.popular()
 
     @app.get("/api/library/search")
     def library_search(q: str, source: str | None = None, page: int = 0):
@@ -812,7 +856,9 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         except OSError:
             raise HTTPException(502, "não consegui baixar a música agora") from None
         title = " - ".join(x for x in (body.artist.strip(), body.title.strip()) if x)
-        return notes_batch(data, title[:80] or f"midiworld {body.id}", ".mid", body.methods)
+        return notes_batch(
+            data, title[:80] or f"midiworld {body.id}", ".mid", body.methods, "MIDIWorld"
+        )
 
     @app.post("/api/xivmidi/generate")
     def xivmidi_generate(body: XivMidiIn):
@@ -824,7 +870,9 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         except OSError:
             raise HTTPException(502, "não consegui baixar a música agora") from None
         title = " - ".join(x for x in (body.artist.strip(), body.title.strip()) if x)
-        return notes_batch(data, title[:80] or f"xivmidi {body.id[:8]}", ".mid", body.methods)
+        return notes_batch(
+            data, title[:80] or f"xivmidi {body.id[:8]}", ".mid", body.methods, "XIVMIDI"
+        )
 
     @app.post("/api/ringtones/generate")
     def ringtones_generate(body: RingtoneIn):
@@ -836,7 +884,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(422, str(e)) from None
         except OSError:
             raise HTTPException(502, "não consegui baixar o toque agora") from None
-        return notes_batch(data, title[:80] or "toque", ".mid", body.methods)
+        return notes_batch(data, title[:80] or "toque", ".mid", body.methods, "Toques de celular")
 
     @app.post("/api/coilmidi/generate")
     def coilmidi_generate(body: CoilMidiIn):
@@ -847,7 +895,9 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(422, str(e)) from None
         except OSError:
             raise HTTPException(502, "não consegui baixar a música agora") from None
-        return notes_batch(data, title[:80] or "midi", ".mid", body.methods)
+        return notes_batch(
+            data, title[:80] or "midi", ".mid", body.methods, "MIDIs para bobina e disquete"
+        )
 
     @app.post("/api/midis101/generate")
     def midis101_generate(body: Midis101In):
@@ -858,7 +908,9 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(422, str(e)) from None
         except OSError:
             raise HTTPException(502, "não consegui baixar a música agora") from None
-        return notes_batch(data, body.title.strip()[:80] or body.slug, ".mid", body.methods)
+        return notes_batch(
+            data, body.title.strip()[:80] or body.slug, ".mid", body.methods, "Midis101"
+        )
 
     @app.post("/api/chords/generate")
     def chords_generate(body: ChordsIn):
@@ -868,7 +920,13 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             data = chordpacks.midi_bytes(body.id, body.key, body.style)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
-        return notes_batch(data, chordpacks.title(p, body.key, body.style), ".mid", body.methods)
+        return notes_batch(
+            data,
+            chordpacks.title(p, body.key, body.style),
+            ".mid",
+            body.methods,
+            "Free MIDI Chords",
+        )
 
     @app.get("/api/lakh/search")
     def lakh_search(q: str, page: int = 0):
@@ -892,7 +950,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         title = f"{song['artist']} - {song['title']}"
         if song["version"] > 1:
             title += f" - versão {song['version']}"
-        return notes_batch(data, title, ".mid", body.methods)
+        return notes_batch(data, title, ".mid", body.methods, "Lakh MIDI Dataset")
 
     @app.get("/api/scores/featured")
     def scores_featured():
@@ -930,12 +988,48 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         dest = data_dir / "input" / f"{name}-{hashlib.sha1(data).hexdigest()[:8]}.mid"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
+        history.record(data_dir, "acervo", str(dest), title, "Mutopia Project")
         plan = [(None, "trilhas automáticas"), (-1, "todas as trilhas")]
         if body.part is not None:  # peça em destaque: a trilha da melodia já é conhecida
             plan = [(body.part, "melodia principal"), plan[0]]
         batch_id = uuid.uuid4().hex
         made = [jobs.submit(str(dest), "mix", p, 0.0, None, batch_id, label) for p, label in plan]
         return {"id": batch_id, "jobs": [j.to_dict() for j in made]}
+
+    def remember_link(job) -> None:
+        """Link baixado: o histórico passa a gerar do WAV local, com o título do vídeo."""
+        if is_url(job.origin) and job.result and job.result.original:
+            history.resolve_link(data_dir, job.origin, job.result.original)
+
+    jobs.on_done.append(remember_link)
+
+    @app.get("/api/history")
+    def history_list():
+        return {"entries": history.load(data_dir)}
+
+    @app.delete("/api/history/{entry}")
+    def history_remove(entry: str):
+        if not history.remove(data_dir, entry):
+            raise HTTPException(404, "música não está no histórico")
+        return {"ok": True}
+
+    @app.post("/api/history/{entry}/generate")
+    def history_generate(entry: str, body: HistoryIn):
+        """Gera de novo a partir do arquivo já salvo (o link só é baixado se ainda não foi)."""
+        try:
+            found, source = history.source_of(data_dir, entry)
+        except KeyError:
+            raise HTTPException(404, "música não está no histórico") from None
+        except ValueError as e:
+            raise HTTPException(410, str(e)) from None
+        is_notes = Path(source).suffix.lower() in NOTE_EXTS and not is_url(source)
+        chosen = [m.strip() for m in body.methods.split(",") if m.strip()]
+        if any(m not in (*METHOD_CHOICES, "all", SMART) for m in chosen):
+            raise HTTPException(422, f"formas de conversão inválidas: {body.methods}")
+        if not chosen:  # o padrão de cada tipo, como em Gerar
+            chosen = ["melody", "all"] if is_notes else ["auto"]
+        history.record(data_dir, found["kind"], found["source"], found.get("title", ""))
+        return submit_batch(source, is_notes, ["mix"], chosen)
 
     app.mount("/static", StaticFiles(directory=static, check_dir=False), name="static")
     return app

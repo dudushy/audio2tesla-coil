@@ -70,6 +70,11 @@ def parse_search(html: str, page: int = 0) -> dict:
     return {"results": p.results, "has_next": p.has_next}
 
 
+def popular() -> list[dict]:
+    """ "Popular MIDIs" da página inicial (só links: o site não permite baixar automaticamente)."""
+    return parse_search(_download("https://bitmidi.com/"))["results"]
+
+
 def _download(url: str) -> str:
     global _last_request
     with _lock:  # serializa e espaça as requisições

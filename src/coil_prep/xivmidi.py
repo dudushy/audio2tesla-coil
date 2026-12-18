@@ -30,6 +30,7 @@ _ARTIST = re.compile(r'class="file-card-artist" title="([^"]*)"')
 _INSTRUMENT = re.compile(r'class="file-card-instrument">([^<]*)<')
 _PLAYERS = re.compile(r'aria-label="Arranged for (\d+) player')
 _NEXT = re.compile(r'<a href="[^"]*" class="btn btn-ghost">Next')
+_DOWNLOADS = re.compile(r'class="file-card-stat"><svg.*?</svg>(\d+)</span>', re.DOTALL)
 _TOTAL = re.compile(r"Page <!-- -->\d+<!-- --> of <!-- -->(\d+)")
 
 _lock = threading.Lock()
@@ -61,6 +62,7 @@ def parse_search(page_html: str) -> dict:
         if not (m_id and m_title):
             continue
         m_artist, m_players = _ARTIST.search(card), _PLAYERS.search(card)
+        m_down = _DOWNLOADS.search(card)
         results.append(
             {
                 "id": m_id[1],
@@ -68,6 +70,7 @@ def parse_search(page_html: str) -> dict:
                 "artist": html.unescape(m_artist[1]).strip() if m_artist else "",
                 "instruments": [html.unescape(i).strip() for i in _INSTRUMENT.findall(card)],
                 "players": int(m_players[1]) if m_players else None,
+                "downloads": int(m_down[1]) if m_down else None,
             }
         )
     total = _TOTAL.search(page_html)
@@ -99,6 +102,12 @@ def search(query: str, page: int = 0, solo: bool = True) -> dict:
         _cache.pop(next(iter(_cache)))
     _cache[key] = (time.monotonic(), data)
     return data
+
+
+def popular() -> list[dict]:
+    """Arranjos solo mais baixados do site (a ordem "Downloads" da biblioteca)."""
+    url = f"{BASE}/files?bandsize=1&sort=downloads_desc"
+    return parse_search(_get(url, MAX_HTML).decode("utf-8", "replace"))["results"]
 
 
 def download(file_id: str) -> bytes:

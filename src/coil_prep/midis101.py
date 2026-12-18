@@ -22,6 +22,10 @@ MAX_HTML = 2 * 1024 * 1024
 MAX_FILE = 5 * 1024 * 1024
 
 _ITEM = re.compile(r'<a href="/free-midi/(?P<slug>\d+-[\w-]+)">(?P<name>[^<]+)</a>')
+_TOP = re.compile(
+    r'<a href="/free-midi/(?P<slug>\d+-[\w-]+)">(?P<name>[^<]+)</a>\s*</p>\s*'
+    r'<p class="info">[^<]*?Downloaded (?P<n>\d+) times'
+)
 _NEXT = re.compile(r'href="/search/[^"]*/pg-(\d+)"')
 _SLUG = re.compile(r"\d+-[\w-]+")
 _lock = threading.Lock()
@@ -73,6 +77,25 @@ def search(query: str, page: int = 0) -> dict:
         _cache.clear()
     _cache[key] = (time.monotonic(), data)
     return data
+
+
+def parse_popular(page_html: str) -> list[dict]:
+    """Bloco "Top Downloads (this week)" da página inicial: [{slug, title, downloads}]."""
+    start = page_html.find("topdownloads")
+    if start < 0:
+        return []
+    out, seen = [], set()
+    for m in _TOP.finditer(page_html, start):
+        if m["slug"] not in seen:
+            seen.add(m["slug"])
+            title = " ".join(html.unescape(m["name"]).replace("_", " ").split())
+            out.append({"slug": m["slug"], "title": title, "downloads": int(m["n"])})
+    return out
+
+
+def popular() -> list[dict]:
+    """Os mais baixados da semana no site (a página inicial; um pedido só)."""
+    return parse_popular(_get(BASE + "/", MAX_HTML).decode("utf-8", "replace"))
 
 
 def download(slug: str) -> bytes:
