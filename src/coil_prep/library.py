@@ -12,9 +12,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
 from . import (
+    beatsaver,
     bitmidi,
     chordpacks,
     coilmidi,
+    encore,
     lakh,
     midis101,
     midisite,
@@ -110,6 +112,22 @@ SOURCES = {
         "nem download automático. O app abre uma pesquisa na web em cada um; baixe o .mid e "
         "envie em Gerar.",
         "url": "https://github.com/albertmeronyo/awesome-midi-sources",
+    },
+    "encore": {
+        "label": "Chorus Encore (Clone Hero)",
+        "kind": "Voz e teclado com altura",
+        "about": "Charts de Clone Hero e Rock Band feitos por fãs. O app usa só as trilhas com "
+        "nota de verdade: a voz cantada (PART VOCALS) e o teclado (Pro Keys). Só aparecem charts "
+        "com a voz. Uso pessoal.",
+        "url": "https://www.enchor.us/",
+    },
+    "beatsaver": {
+        "label": "BeatSaver (Beat Saber)",
+        "kind": "Áudio + ritmo marcado",
+        "about": "Mapas de Beat Saber feitos por fãs. O mapa não tem notas, só o ritmo marcado à "
+        "mão: o app transcreve o áudio que vem com ele e corta as notas nos blocos do mapa. "
+        "Gera no modo inteligente (demora mais). Uso pessoal.",
+        "url": "https://beatsaver.com/",
     },
     "bitmidi": {
         "label": "BitMidi",
@@ -288,6 +306,62 @@ def _noteblockworld(q: str, page: int) -> dict:
     return {"results": items, "total": r["total"], "has_next": r["has_next"]}
 
 
+def _encore_item(s: dict) -> dict:
+    return {
+        "title": s["title"],
+        "subtitle": s["artist"],
+        "detail": " · ".join(
+            x
+            for x in (_mmss(s["seconds"]), f"chart de {s['charter']}" if s["charter"] else "")
+            if x
+        ),
+        "action": {
+            "type": "generate",
+            "endpoint": "/api/encore/generate",
+            "body": {
+                "md5": s["md5"],
+                "version": s["version"],
+                "video": s["video"],
+                "title": s["title"],
+                "artist": s["artist"],
+            },
+        },
+    }
+
+
+def _encore(q: str, page: int) -> dict:
+    r = encore.search(q, page)
+    return {
+        "results": [_encore_item(s) for s in r["results"]],
+        "total": None,
+        "has_next": r["has_next"],
+    }
+
+
+def _beatsaver_item(s: dict) -> dict:
+    votes = f"{s['upvotes']:,} votos".replace(",", ".") if s.get("upvotes") else ""
+    return {
+        "title": s["title"],
+        "subtitle": s["artist"],
+        "detail": " · ".join(
+            x
+            for x in (_mmss(s["seconds"]), votes, f"mapa de {s['mapper']}" if s["mapper"] else "")
+            if x
+        ),
+        "action": {
+            "type": "generate",
+            "endpoint": "/api/beatsaver/generate",
+            "body": {"id": s["id"], "title": s["title"], "artist": s["artist"]},
+        },
+    }
+
+
+def _beatsaver(q: str, page: int) -> dict:
+    r = beatsaver.search(q, page)
+    items = [_beatsaver_item(s) for s in r["results"]]
+    return {"results": items, "total": r["total"], "has_next": r["has_next"]}
+
+
 def _featured(q: str) -> list[dict]:
     """Peças em destaque (trilha da melodia já conferida) que batem com a busca."""
     words = [w for w in q.lower().split() if w]
@@ -393,6 +467,8 @@ PROVIDERS = {
     "chords": _chords,
     "sitelinks": _sitelinks,
     "bitmidi": _bitmidi,
+    "encore": _encore,
+    "beatsaver": _beatsaver,
 }
 _pool = ThreadPoolExecutor(max_workers=len(PROVIDERS), thread_name_prefix="busca")
 
@@ -519,6 +595,10 @@ def _shelf_bitmidi() -> list[dict]:
     ]
 
 
+def _shelf_beatsaver() -> list[dict]:
+    return [_beatsaver_item(s) for s in beatsaver.popular()]
+
+
 SHELVES = {
     "week": (
         "Mais baixadas da semana",
@@ -543,6 +623,15 @@ SHELVES = {
         "Peças do Mutopia com a trilha da melodia já escolhida (domínio público e CC).",
         "mutopia",
         _shelf_classic,
+    ),
+    "beatsaver": (
+        "Destaques do Beat Saber",
+        (
+            "Mapas com curadoria mais bem avaliados do BeatSaver: o áudio vira melodia cortada "
+            "no ritmo marcado pelo mapa (modo inteligente, demora mais)."
+        ),
+        "beatsaver",
+        _shelf_beatsaver,
     ),
     "bitmidi": (
         "Populares no BitMidi",

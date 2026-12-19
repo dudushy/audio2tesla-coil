@@ -25,5 +25,6 @@ export function clock(seconds: number | null | undefined): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-export const isNotesFile = (name: string): boolean => /\.(midi?|nbs)$/i.test(name);
+// .txt = música do UltraStar (karaokê): o servidor converte a voz em .mid
+export const isNotesFile = (name: string): boolean => /\.(midi?|nbs|txt)$/i.test(name);
 export const withoutMidiExt = (name: string): string => name.replace(/\.midi?$/i, '');

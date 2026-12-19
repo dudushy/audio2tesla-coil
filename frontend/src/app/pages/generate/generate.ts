@@ -221,7 +221,7 @@ export class Generate {
     this.fail(
       first.reason === 'size'
         ? `${first.file.name} passa de 100 MB.`
-        : `${first.file.name} não é um áudio, .mid ou .nbs.`,
+        : `${first.file.name} não é um áudio, .mid, .nbs ou .txt do UltraStar.`,
     );
   }
 

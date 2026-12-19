@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import arrange, fidelity, mt3, rmvpe
+from . import arrange, beatgrid, fidelity, mt3, rmvpe
 from . import grade as grading
 from . import notes as notes_mod
 from .analysis import analyze
@@ -53,8 +53,18 @@ STYLE_CHOICES = ("auto", *fidelity.PRESETS)
 # mt3 = transcrição de vários instrumentos com o YourMT3+ (só áudio)
 # auto = se a música é cantada, a voz separada com os instrumentos nas pausas; senão, transcrição
 # melobass = arranjo "melodia + baixo": como a auto, com a melodia limpa e toques do baixo no meio
-METHOD_CHOICES = ("melody", "exact", "noteblock", "vocalpitch", "mt3", "auto", "melobass")
-AUDIO_ONLY = ("exact", "vocalpitch", "mt3", "auto")
+# beatmap = transcrição recortada nos ataques de um mapa do Beat Saber (só áudio baixado do BeatSaver)
+METHOD_CHOICES = (
+    "melody",
+    "exact",
+    "noteblock",
+    "vocalpitch",
+    "mt3",
+    "auto",
+    "melobass",
+    "beatmap",
+)
+AUDIO_ONLY = ("exact", "vocalpitch", "mt3", "auto", "beatmap")
 KEEP_PITCH = (
     "exact",
     "vocalpitch",
@@ -172,6 +182,9 @@ def process(
     origin = source_audio
     if method in AUDIO_ONLY and is_midi:
         raise ValueError(f"'{method}' é para áudio, não para arquivo de notas")
+    beats = beatgrid.load(Path(source)) if method == "beatmap" else None
+    if method == "beatmap" and beats is None:
+        raise ValueError("'ritmo do Beat Saber' só vale para música baixada do BeatSaver")
     if stem != "mix" and not is_midi:
         engine = {"demucs": "Demucs", "demucs_hq": "Demucs fino", "roformer": "RoFormer"}[separator]
         if stem in ("piano", "guitar"):
@@ -258,9 +271,14 @@ def process(
         segments = lead_line(notes)
         if method == "melobass":
             segments = arrange.clean_melody(segments)
-        # transcrição de áudio: o ritmo sai torto (início das notas ±50 ms, notas quebradas ao
-        # acaso); se a música tem pulso firme, as notas são encaixadas na grade dele
-        grid = tempo_grid(notes, beat_period(source_audio)) if segments else None
+        grid = None
+        if beats:  # ataques marcados à mão no mapa: o áudio cortado começa em `start - pre`
+            segments = beatgrid.to_beats(segments, [t - (start - pre) for t in beats["onsets"]])
+            bpm = beats["bpm"]
+        else:
+            # transcrição de áudio: o ritmo sai torto (início das notas ±50 ms, notas quebradas
+            # ao acaso); se a música tem pulso firme, as notas são encaixadas na grade dele
+            grid = tempo_grid(notes, beat_period(source_audio)) if segments else None
         if grid:
             segments = to_grid(segments, *grid)
             bass = to_grid(bass, *grid)

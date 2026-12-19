@@ -196,7 +196,7 @@ export class ScoresPage {
   protected send(file: File | undefined): void {
     this.midi.set([]);
     if (!file) return;
-    if (!isNotesFile(file.name)) this.launcher.fail('Envie um arquivo .mid, .midi ou .nbs.');
+    if (!isNotesFile(file.name)) this.launcher.fail('Envie um arquivo .mid, .midi, .nbs ou .txt do UltraStar.');
     else void this.launcher.upload(file);
   }
 

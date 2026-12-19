@@ -22,6 +22,12 @@ SITES = [
         "about": "obras de J. S. Bach organizadas por BWV",
     },
     {
+        "name": "UltraStar (USDB)",
+        "domain": "usdb.animux.de",
+        "about": "karaokê com a melodia cantada nota a nota; o site exige conta: entre, baixe o "
+        ".txt e envie em Gerar ou na aba Enviar",
+    },
+    {
         "name": "Midikaos",
         "domain": "midikaos.mnstrl.org",
         "about": "~3 mil MIDIs de música do mundo e folclore reunidos por um professor",

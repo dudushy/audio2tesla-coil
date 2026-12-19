@@ -17,9 +17,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .. import (
+    beatgrid,
+    beatsaver,
     bitmidi,
     chordpacks,
     coilmidi,
+    encore,
     feedback,
     history,
     lakh,
@@ -30,6 +33,7 @@ from .. import (
     recording,
     ringtones,
     scores,
+    ultrastar,
     xivmidi,
 )
 from .. import notes as notes_mod
@@ -66,7 +70,8 @@ NOT_BUILT = (
     "<p>Na pasta <code>frontend/</code>, rode <code>npm ci</code> e <code>npm run build</code> "
     "e recarregue esta página. A API já está no ar.</p></html>"
 )
-UPLOAD_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".webm", *NOTE_EXTS}
+# .txt = música do UltraStar (karaokê): vira .mid ao chegar
+UPLOAD_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".webm", *NOTE_EXTS, ultrastar.EXT}
 # formatos que gravadores de navegador/celular produzem (aceitos só como gravação)
 RECORDING_EXTS = (UPLOAD_EXTS - NOTE_EXTS) | {".mp4", ".aac", ".3gp", ".amr"}
 MAX_UPLOAD = 100 * 1024 * 1024  # 100 MB
@@ -110,6 +115,7 @@ METHOD_LABELS = {
     "auto": "automático",
     "melobass": "melodia + baixo",
     "mt3": "YourMT3+",
+    "beatmap": "ritmo do Beat Saber",
 }
 
 
@@ -128,13 +134,20 @@ SMART_AUDIO = (
 )
 SMART_LITE = (("mix", "melody"), ("mix", "exact"), ("mix", "noteblock"))
 SMART_NOTES = ("melody", "all", "noteblock", "melobass")
+# áudio que veio com mapa do Beat Saber: a transcrição recortada nos ataques entra na disputa.
+# Na voz não: o mapa marca bateria e instrumentos, e recortar as sílabas nele piorou a nota
+SMART_BEATS = (("other", "beatmap"), ("mix", "beatmap"))
+SMART_BEATS_LITE = (("mix", "beatmap"),)
 
 
-def smart_plan(is_notes: bool) -> list[tuple]:
+def smart_plan(is_notes: bool, beats: bool = False) -> list[tuple]:
     if is_notes:
         return batch_plan(True, ["mix"], list(SMART_NOTES))
     plan = []
-    for stem, method in SMART_AUDIO if can_separate() else SMART_LITE:
+    chosen = SMART_AUDIO if can_separate() else SMART_LITE
+    if beats:
+        chosen = (*chosen, *(SMART_BEATS if can_separate() else SMART_BEATS_LITE))
+    for stem, method in chosen:
         whole = method in ("auto", "melobass")
         label = METHOD_LABELS[method] if whole else f"{stem} · {METHOD_LABELS[method]}"
         plan.append((stem, None, method, "demucs", label))
@@ -142,7 +155,11 @@ def smart_plan(is_notes: bool) -> list[tuple]:
 
 
 def batch_plan(
-    is_notes: bool, stems: list[str], methods: list[str], separators: tuple = ("demucs",)
+    is_notes: bool,
+    stems: list[str],
+    methods: list[str],
+    separators: tuple = ("demucs",),
+    beats: bool = False,
 ) -> list[tuple]:
     """(stem, trilha, forma de conversão, separador, rótulo) de cada variação de um lote.
 
@@ -151,7 +168,7 @@ def batch_plan(
     vira trilhas automáticas e "all" (todas as trilhas misturadas); "exact" não se aplica.
     """
     if SMART in methods:  # o inteligente já escolhe as formas e as partes
-        return smart_plan(is_notes)
+        return smart_plan(is_notes, beats)
     if is_notes:
         names = {
             "melody": [(None, "melody", "trilhas automáticas")],
@@ -246,6 +263,22 @@ class ChordsIn(BaseModel):
     id: str  # "modo:índice" (ver chordpacks.catalog)
     key: str = "C"
     style: str = "arpeggio"  # ou "root"
+    methods: str = "melody,all"
+
+
+class BeatSaverIn(BaseModel):
+    id: str  # chave do mapa ("3d9af")
+    title: str = ""
+    artist: str = ""
+    methods: str = "smart"  # o inteligente compara o ritmo do mapa com as outras formas
+
+
+class EncoreIn(BaseModel):
+    md5: str
+    version: int = 0
+    video: bool = False
+    title: str = ""
+    artist: str = ""
     methods: str = "melody,all"
 
 
@@ -361,6 +394,11 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "arquivo maior que 100 MB")
         # hash no nome: o mesmo arquivo reaproveita o cache do Demucs ao testar outro stem
+        if ext == ultrastar.EXT and not is_recording:  # karaokê: a voz com altura vira .mid
+            try:
+                data, ext = ultrastar.to_midi(ultrastar.decode(data)), ".mid"
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from None
         dest = data_dir / "input" / f"{name}-{hashlib.sha1(data).hexdigest()[:8]}{ext}"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
@@ -815,6 +853,11 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         start: float = 0.0,
         end: float | None = None,
     ) -> dict:
+        beats = not is_notes and not is_url(source) and beatgrid.has_grid(source)
+        if "beatmap" in chosen and not beats:
+            raise HTTPException(
+                422, "'ritmo do Beat Saber' só vale para música baixada do BeatSaver"
+            )
         batch_id = uuid.uuid4().hex
         made = [
             jobs.submit(
@@ -829,7 +872,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
                 separator=sep,
                 graded=SMART in chosen,
             )
-            for s, p, m, sep, label in batch_plan(is_notes, stems, chosen, seps)
+            for s, p, m, sep, label in batch_plan(is_notes, stems, chosen, seps, beats)
         ]
         return {"id": batch_id, "jobs": [j.to_dict() for j in made]}
 
@@ -858,6 +901,44 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         title = " - ".join(x for x in (body.artist.strip(), body.title.strip()) if x)
         return notes_batch(
             data, title[:80] or f"midiworld {body.id}", ".mid", body.methods, "MIDIWorld"
+        )
+
+    @app.post("/api/beatsaver/generate")
+    def beatsaver_generate(body: BeatSaverIn):
+        """Baixa o mapa do BeatSaver: o áudio vai para a transcrição e os blocos viram a grade."""
+        chosen = [m.strip() for m in body.methods.split(",") if m.strip()]
+        if not chosen or any(m not in (*METHOD_CHOICES, SMART) for m in chosen):
+            raise HTTPException(422, f"formas de conversão inválidas: {body.methods}")
+        try:
+            song = beatsaver.download(body.id)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar o mapa agora") from None
+        artist = body.artist.strip() or song["artist"]
+        title = " - ".join(x for x in (artist, body.title.strip() or song["title"]) if x)
+        title = title[:80] or f"beatsaver {body.id}"
+        name, _ = safe_name(re.sub(r"[/\\]", " - ", title) + song["ext"])
+        audio = song["audio"]
+        dest = data_dir / "input" / f"{name}-{hashlib.sha1(audio).hexdigest()[:8]}{song['ext']}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(audio)
+        beatgrid.save(dest, song["onsets"], song["bpm"], f"beatsaver:{body.id}")
+        history.record(data_dir, "acervo", str(dest), title, "BeatSaver")
+        return submit_batch(str(dest), False, ["mix"], chosen)
+
+    @app.post("/api/encore/generate")
+    def encore_generate(body: EncoreIn):
+        """Lê só o notes.mid do chart (voz e teclado com altura) e gera as variações."""
+        try:
+            data = encore.download(body.md5, body.version, body.video)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar o chart agora") from None
+        title = " - ".join(x for x in (body.artist.strip(), body.title.strip()) if x)
+        return notes_batch(
+            data, title[:80] or f"encore {body.md5[:8]}", ".mid", body.methods, "Chorus Encore"
         )
 
     @app.post("/api/xivmidi/generate")

@@ -26,6 +26,7 @@ describe('music', () => {
   it('reconhece arquivos de notas', () => {
     expect(isNotesFile('a.MID')).toBe(true);
     expect(isNotesFile('a.nbs')).toBe(true);
+    expect(isNotesFile('Banda - Música.txt')).toBe(true);
     expect(isNotesFile('a.mp3')).toBe(false);
   });
 });
