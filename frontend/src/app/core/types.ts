@@ -1,3 +1,5 @@
+import type { BatchProgress, JobProgress } from './progress';
+
 /** Formatos da API do servidor (FastAPI, `src/coil_prep/web/app.py`). */
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'canceled';
 
@@ -62,6 +64,8 @@ export interface Job {
   variant: string;
   source: string;
   stem: string;
+  /** Só enquanto gera. */
+  progress?: JobProgress;
   result?: JobResult;
 }
 
@@ -70,6 +74,7 @@ export interface Batch {
   jobs: Job[];
   /** Nome legível da música (sem o hash do arquivo); vazio = link ainda não baixado. */
   title?: string;
+  progress?: BatchProgress;
 }
 
 export interface Profile {

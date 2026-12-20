@@ -1,6 +1,7 @@
 """Fila de jobs em memória com 1 worker: o Demucs em CPU é pesado, paralelizar só travaria a máquina."""
 
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable
@@ -10,15 +11,20 @@ from pathlib import Path
 
 from ..fetch import FetchError, is_url
 from ..ffmpeg import FfmpegError
+from ..noteblock import NOTE_EXTS
 from ..pipeline import (
     FAST_NOTE_MS,
     MOVED_WARN,
     OUT_OF_RANGE_WARN,
     OVERLAP_WARN,
     Result,
+    covered,
+    is_cached,
     process,
+    stage_plan,
 )
 from ..profile import load_profile
+from ..progress import DEFAULT_AUDIO_S, Timings, Tracker
 
 MAX_JOBS = 200  # histórico em memória (um lote grande tem dezenas); os arquivos ficam no volume
 
@@ -42,7 +48,21 @@ class Job:
     method: str = "melody"  # forma de conversão (ver pipeline.METHOD_CHOICES)
     separator: str = "demucs"  # separador das partes (ver separate.SEPARATOR_CHOICES)
     graded: bool = False  # lote inteligente: mede a nota comum entre as formas
-    created: float = field(default_factory=lambda: __import__("time").time())
+    created: float = field(default_factory=time.time)
+    tracker: Tracker | None = None  # andamento, enquanto roda (e o tempo que levou, depois)
+
+    def plan(self) -> list[tuple[str, str | None]]:
+        """Etapas previstas para esta variação (ver `pipeline.stage_plan`)."""
+        url = is_url(self.origin)
+        return stage_plan(
+            self.method,
+            self.stem,
+            self.separator,
+            is_midi=not url and Path(self.origin).suffix.lower() in NOTE_EXTS,
+            is_url=url,
+            trimmed=self.start > 0 or self.end is not None,
+            graded=self.graded,
+        )
 
     def to_dict(self) -> dict:
         data = {
@@ -55,6 +75,8 @@ class Job:
             "source": self.source,
             "stem": self.stem,
         }
+        if self.status == "running" and self.tracker is not None:
+            data["progress"] = self.tracker.snapshot()
         r = self.result
         if r is not None:
             data["result"] = {
@@ -97,6 +119,7 @@ class JobManager:
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._lock = threading.Lock()
         self.on_done: list[Callable[[Job], None]] = []  # chamados quando um job termina bem
+        self.timings = Timings(data_dir / "timings.json")  # velocidade desta máquina, por etapa
 
     def submit(
         self,
@@ -166,6 +189,42 @@ class JobManager:
                     n += 1
         return n
 
+    def batch_progress(self, batch_id: str) -> dict:
+        """Previsão do lote: segundos que faltam (contando a fila de outros lotes à frente)."""
+        with self._lock:
+            everyone = list(self._jobs.values())
+        mine = [j for j in everyone if j.batch == batch_id]
+        active = [j for j in everyone if j.status in ("queued", "running")]
+        first = next((i for i, j in enumerate(active) if j.batch == batch_id), len(active))
+        ahead = [j for j in active[:first] if j.batch != batch_id]
+        audio = {j.origin: j.tracker.audio_s for j in everyone if j.tracker and j.tracker.audio_s}
+        seen: set[tuple[str, str]] = set()  # separações já feitas ou a fazer antes (cache)
+        eta = 0.0
+        for j in [*ahead, *mine]:
+            plan = j.plan()
+            if j.status == "running" and j.tracker is not None:
+                eta += j.tracker.remaining()
+            elif j.status == "queued":
+                keys = [k for k, sep in plan if sep is None or not self._cached(j, sep, seen)]
+                eta += self.timings.estimate(keys, audio.get(j.origin, DEFAULT_AUDIO_S))
+            elif j.status != "done":
+                continue  # erro ou cancelada: não separou nada
+            seen |= {(j.origin, x) for _, sep in plan if sep for x in covered(sep)}
+        made = [j.created for j in mine]
+        return {
+            "eta": round(eta),
+            "elapsed": round(time.time() - min(made)) if made else 0,
+            "ahead": len(ahead),
+            "rough": not any(j.origin in audio for j in mine),
+        }
+
+    def _cached(self, job: Job, sep: str, seen: set[tuple[str, str]]) -> bool:
+        if (job.origin, sep) in seen:
+            return True
+        if is_url(job.origin) or job.start > 0 or job.end is not None:
+            return False  # o arquivo separado ainda não existe com este nome
+        return is_cached(sep, Path(job.origin), self.data_dir)
+
     def batch_jobs(self, batch_id: str) -> list[Job]:
         with self._lock:
             return [j for j in self._jobs.values() if j.batch == batch_id]
@@ -179,9 +238,11 @@ class JobManager:
         start: float = 0.0,
         end: float | None = None,
     ) -> None:
+        tracker = Tracker(self.timings, on_message=lambda m: setattr(job, "message", m))
         with self._lock:
             if job.status == "canceled":
                 return
+            job.tracker = tracker
             job.status = "running"
         try:
             try:
@@ -203,7 +264,7 @@ class JobManager:
                 self.data_dir,
                 profile,
                 stem,
-                progress=lambda m: setattr(job, "message", m),
+                progress=tracker,
                 **extra,
             )
         except (FetchError, FfmpegError, ValueError, RuntimeError) as e:
@@ -214,6 +275,7 @@ class JobManager:
             job.error, job.status = f"erro inesperado: {e!r}", "error"
             job.message = "Falhou"
             return
+        tracker.finish()
         job.status, job.message = "done", "Pronto"
         for hook in self.on_done:
             try:

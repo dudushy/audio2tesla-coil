@@ -11,6 +11,7 @@ import {
 import { SolePlayer } from '../../core/sole-player';
 import type { Job } from '../../core/types';
 import { Feedback } from '../../shared/feedback';
+import { ProgressLine } from '../../shared/progress-line';
 
 /** Nota de 0 a 10 com uma casa decimal, como se escreve no Brasil. */
 export function gradeText(grade: number): string {
@@ -27,6 +28,7 @@ export function gradeText(grade: number): string {
     CardComponent,
     Feedback,
     IconComponent,
+    ProgressLine,
     RouterLink,
     SolePlayer,
     SpinnerComponent,

@@ -246,6 +246,9 @@
           }
         </div>
       </div>
+      @if (overall(); as o) {
+        <coil-progress-line class="overall" [message]="overallText()" [progress]="o" label="Andamento do lote" />
+      }
       <div class="shy-grid cards">
         @for (job of jobs(); track job.id) {
           <coil-variation-card

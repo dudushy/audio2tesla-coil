@@ -270,7 +270,7 @@ export class Track {
       if (job.status === 'error') {
         return this.status.set({ text: `Não consegui gerar: ${job.error}`, error: true });
       }
-      this.status.set({ text: job.status === 'queued' ? 'Na fila…' : job.message });
+      this.status.set({ text: job.status === 'queued' ? 'Na fila…' : job.message, progress: job.progress });
     } catch (e) {
       if (!this.alive || id !== this.id()) return;
       if (e instanceof ApiError && !e.network) {

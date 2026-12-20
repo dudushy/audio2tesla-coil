@@ -71,7 +71,7 @@ def stems(tmp_path, monkeypatch):
     src = tmp_path / "song.wav"
     write_wav(src, sine(220, 4.0))
 
-    def band(audio, out_dir):
+    def band(audio, out_dir, *_a, **_k):
         out_dir.mkdir(parents=True, exist_ok=True)
         paths = {s: out_dir / f"{s}.wav" for s in ("vocals", "drums", "bass", "other")}
         for p in paths.values():
@@ -80,7 +80,7 @@ def stems(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pipeline, "can_separate", lambda: True)
     monkeypatch.setattr(pipeline, "separate_band", band)
-    monkeypatch.setattr(pipeline, "separate", lambda a, s, o: o / "vocals.wav")
+    monkeypatch.setattr(pipeline, "separate", lambda a, s, o, *_a, **_k: o / "vocals.wav")
     monkeypatch.setattr(pipeline, "voice_notes", lambda p: [(2.0, 3.8, (69.0,))])
     monkeypatch.setattr(pipeline, "notes_from", lambda p: [Note(0.0, 1.5, 76, 0.8)])
     monkeypatch.setattr(arrange, "bass_notes", lambda p: [(0.0, 4.0, (45,)), (2.9, 4.0, (41,))])

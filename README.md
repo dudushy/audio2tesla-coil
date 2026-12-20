@@ -133,6 +133,12 @@ Jogos de ritmo têm acervos enormes de músicas populares feitos por fãs. Cada 
 
 São arranjos e áudio de músicas protegidas: só para uso pessoal. Código: `src/coil_prep/beatsaver.py`, `beatgrid.py`, `encore.py` e `ultrastar.py`.
 
+### Andamento e previsão
+
+Enquanto gera, cada variação mostra a etapa atual (baixar, cortar, separar com o Demucs, extrair a melodia, dar a nota, gerar a onda), uma barra de andamento, o tempo decorrido e uma previsão do tempo restante. Num lote com mais de uma variação aparece também uma barra geral ("Gerando a variação 3 de 6"), que conta as variações de outra música ainda na fila e as separações já feitas por uma variação anterior (essas vêm do cache e não custam de novo). O editor da faixa mostra a mesma barra.
+
+O download e o Demucs informam quanto já fizeram, e a barra segue esse valor. Nas outras etapas, a previsão usa a velocidade desta máquina: cada etapa leva `base + taxa × duração da música`, e a taxa é aprendida a cada geração e gravada em `data/timings.json` (apagar o arquivo volta aos valores iniciais). Na primeira vez numa máquina nova a previsão sai um pouco alta (os valores iniciais têm folga para computadores mais lentos) e se acerta já no segundo uso: numa música de 3 min, o lote inteligente ficou a 10–15% do tempo real a partir dos primeiros 10 s. Quando o app baixa um modelo pela primeira vez (RMVPE, YourMT3+), essa espera não entra na conta. Código: `src/coil_prep/progress.py`.
+
 ### Estilo da onda (timbre)
 
 Uma quadrada monofônica tem timbre fixo; o que dá para variar é o **duty** (largura do pulso, muda os harmônicos) e a **articulação** (quanto de cada nota soa: legato x staccato). Depois de gerar, o app mede a parecença do WAV com o original (o áudio/stem, ou as notas do `.mid`): nota certa, início das notas, envelope de energia e brilho (centroide espectral), e escolhe o melhor entre alguns presets. O padrão é sempre o clássico (quadrada de 50%, a onda que a bobina já tocou bem); o preset "Automático" usa o melhor score da busca e os demais ficam para experimentar em "Estilo da onda". O score é um proxy medido no computador, **não** substitui o teste de ouvido (duty ≠ 50% e notas encurtadas ainda não foram validados na bobina). Código: `src/coil_prep/fidelity.py`.

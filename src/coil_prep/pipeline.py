@@ -41,7 +41,15 @@ from .midi import (
 )
 from .noteblock import NOTE_EXTS, fft_notes, nbs_tick, noteblock_style, read_parts
 from .profile import Profile
-from .separate import SEPARATOR_CHOICES, can_separate, separate, separate_band
+from .progress import stage, stepper
+from .separate import (
+    SEPARATOR_CHOICES,
+    can_separate,
+    model_for,
+    separate,
+    separate_band,
+    stem_path,
+)
 from .voice import voice_notes
 
 STEM_CHOICES = ("other", "vocals", "piano", "guitar", "mix")  # "mix" = sem separação
@@ -83,6 +91,113 @@ FAST_NOTE_MS = 100  # mediana abaixo disso: o arco não tem tempo de formar (Mar
 SUNG_DB = -15.0
 
 Progress = Callable[[str], None]
+# forma de conversão -> etapa que extrai as notas (o resto usa a transcrição do Basic Pitch)
+EXTRACT_STAGE = {"exact": "voice", "vocalpitch": "rmvpe", "noteblock": "fft", "mt3": "mt3"}
+
+
+def stage_plan(
+    method: str,
+    stem: str,
+    separator: str = "demucs",
+    *,
+    is_midi: bool,
+    is_url: bool = False,
+    trimmed: bool = False,
+    graded: bool = False,
+) -> list[tuple[str, str | None]]:
+    """Etapas que `process` vai abrir, em ordem: (etapa, separação ou None).
+
+    A separação ("modelo:parte") identifica o que fica em cache: quem já tem o stem pula a etapa.
+    Segue os mesmos ramos de `process`; se um mudar, o outro muda junto.
+    """
+    plan: list[tuple[str, str | None]] = []
+    if is_url:
+        plan.append(("download", None))
+    if trimmed and not is_midi:
+        plan.append(("trim", None))
+    if is_midi:
+        if graded:
+            plan.append(("grade", None))
+        return [*plan, ("render", None)]
+    sep_ok = can_separate()
+    if stem != "mix":
+        model = model_for(stem, separator)
+        plan.append((f"separate.{model}", f"{model}:{stem}"))
+    if method == "auto":
+        if sep_ok:
+            plan += [("separate.htdemucs", "htdemucs:vocals"), ("voice", None)]
+        plan.append(("transcribe", None))
+    elif method == "melobass":
+        plan += [("separate.band", "htdemucs:band"), ("voice", None), ("transcribe", None)]
+    else:
+        plan.append((EXTRACT_STAGE.get(method, "transcribe"), None))
+    if graded:
+        if sep_ok and method != "melobass":
+            plan.append(("separate.htdemucs", "htdemucs:vocals"))
+        plan.append(("grade", None))
+    plan.append(("render", None))
+    done: set[str] = set()  # cada separação roda uma vez só; depois vem do cache
+    unique = []
+    for key, sep in plan:
+        if sep is not None:
+            if sep in done:
+                continue
+            done |= covered(sep)
+        unique.append((key, sep))
+    return unique
+
+
+BAND = ("vocals", "drums", "bass", "other")
+
+
+def covered(sep: str) -> set[str]:
+    """Separações que `sep` deixa prontas: as 4 partes juntas trazem cada uma delas."""
+    model, part = sep.split(":")
+    return {sep, *(f"{model}:{x}" for x in BAND)} if part == "band" else {sep}
+
+
+def is_cached(sep: str, audio: Path, workdir: Path) -> bool:
+    """A separação `sep` ("modelo:parte" ou "htdemucs:band") já está no disco para `audio`?"""
+    model, part = sep.split(":")
+    out = workdir / "separated"
+    parts = BAND if part == "band" else (part,)
+    return all(stem_path(audio, x, out, model).exists() for x in parts)
+
+
+def _replan(
+    progress: Progress, plan: list[tuple[str, str | None]], audio: Path, workdir: Path
+) -> None:
+    set_plan = getattr(progress, "set_plan", None)
+    if set_plan is not None:
+        set_plan([k for k, sep in plan if sep is None or not is_cached(sep, audio, workdir)])
+
+
+def _sep_stage(
+    progress: Progress, key: str, sep: str, audio: Path, workdir: Path, message: str
+) -> None:
+    """Abre a etapa de separação, a não ser que o stem já esteja em cache (aí só avisa)."""
+    if is_cached(sep, audio, workdir):
+        progress(message)
+    else:
+        stage(progress, key, message)
+
+
+def _set_audio(progress: Progress, audio: Path) -> None:
+    set_audio = getattr(progress, "set_audio", None)
+    if set_audio is not None:
+        try:
+            set_audio(_duration(audio))
+        except Exception:  # noqa: BLE001, S110 - a duração só melhora a previsão
+            pass
+
+
+def _duration(path: Path) -> float:
+    if path.suffix.lower() == ".wav":
+        import wave
+
+        with wave.open(str(path)) as w:
+            return w.getnframes() / w.getframerate()
+    return len(decode_mono(path, 8000)) / 8000
 
 
 @dataclass(frozen=True)
@@ -161,10 +276,26 @@ def process(
         raise ValueError("trecho inválido: o fim precisa ser pelo menos 1 s depois do início")
     trimmed = start > 0 or end is not None
     min_hz, max_hz = (profile.min_hz, profile.max_hz) if profile else FALLBACK_RANGE
+    url = is_url(source)
+    plan = stage_plan(
+        method,
+        stem,
+        separator,
+        is_midi=not url and Path(source).suffix.lower() in NOTE_EXTS,
+        is_url=url,
+        trimmed=trimmed,
+        graded=graded,
+    )
+    getattr(progress, "set_plan", lambda _k: None)([k for k, _ in plan])
 
-    if is_url(source):
-        progress("Baixando áudio...")
-        original = fetch(source, workdir / "input", cookies=workdir / "cookies.txt")
+    if url:
+        stage(progress, "download", "Baixando áudio...")
+        original = fetch(
+            source,
+            workdir / "input",
+            cookies=workdir / "cookies.txt",
+            on_progress=stepper(progress),
+        )
     else:
         original = Path(source).expanduser()
         if not original.is_file():
@@ -172,7 +303,7 @@ def process(
     is_midi = original.suffix.lower() in NOTE_EXTS  # .mid ou .nbs: já traz as notas
     source_audio, pre = original, 0.0  # áudio que é separado/transcrito; margem antes do trecho
     if trimmed and not is_midi:  # corta antes de separar: o Demucs só roda no trecho
-        progress("Cortando o trecho...")
+        stage(progress, "trim", "Cortando o trecho...")
         # com margem: o Demucs e o Basic Pitch perdem notas no último ~0,5 s de um arquivo
         pre = min(TRIM_PAD, start)
         stop = None if end is None else end + TRIM_PAD
@@ -180,6 +311,9 @@ def process(
         original = trim_audio(original, start, end, workdir / "input")  # o que o usuário ouve
 
     origin = source_audio
+    if not is_midi:
+        _set_audio(progress, source_audio)
+        _replan(progress, plan, source_audio, workdir)
     if method in AUDIO_ONLY and is_midi:
         raise ValueError(f"'{method}' é para áudio, não para arquivo de notas")
     beats = beatgrid.load(Path(source)) if method == "beatmap" else None
@@ -191,10 +325,23 @@ def process(
             engine = "Demucs de 6 partes"
         elif separator == "roformer" and stem != "vocals":
             engine = "Demucs"
-        progress(f"Isolando '{stem}' com {engine} (CPU, pode levar minutos na 1ª vez)...")
-        origin = separate(source_audio, stem, workdir / "separated", separator)
+        model = model_for(stem, separator)
+        _sep_stage(
+            progress,
+            f"separate.{model}",
+            f"{model}:{stem}",
+            source_audio,
+            workdir,
+            f"Isolando '{stem}' com {engine} (CPU, pode levar minutos na 1ª vez)...",
+        )
+        origin = separate(
+            source_audio, stem, workdir / "separated", separator, on_progress=stepper(progress)
+        )
 
-    progress("Extraindo a melodia...")
+    if is_midi or method in ("auto", "melobass"):
+        progress("Extraindo a melodia...")
+    else:
+        stage(progress, EXTRACT_STAGE.get(method, "transcribe"), "Extraindo a melodia...")
     parts_info, chosen_part, bpm, lead = (), None, None, ""
     bass: list[tuple] = []  # só na forma "melobass"
     melody_audio = origin  # de onde sai a melodia tocada por instrumentos
@@ -202,17 +349,24 @@ def process(
         sung, backing, length = _find_voice(source_audio, workdir, progress)
         # sem o Demucs não se sabe se há voz: `lead` fica vazio
         lead = "voice" if sung else "instrument" if can_separate() else ""
-        progress("Extraindo a melodia...")
+        stage(progress, "transcribe", "Extraindo a melodia...")
     elif method == "melobass" and not is_midi:
         if not can_separate():
             raise ValueError("'melodia + baixo' precisa do Demucs (versão completa do app)")
-        progress("Separando voz, baixo e instrumentos com Demucs (pode levar minutos)...")
-        band = separate_band(source_audio, workdir / "separated")
+        _sep_stage(
+            progress,
+            "separate.band",
+            "htdemucs:band",
+            source_audio,
+            workdir,
+            "Separando voz, baixo e instrumentos com Demucs (pode levar minutos)...",
+        )
+        band = separate_band(source_audio, workdir / "separated", on_progress=stepper(progress))
         sung, _, length = _find_voice(source_audio, workdir, progress)
         backing = melody_audio = band["other"]
         bass = arrange.bass_notes(band["bass"])
         lead = "voice" if sung else "instrument"
-        progress("Extraindo a melodia...")
+        stage(progress, "transcribe", "Extraindo a melodia...")
     if is_midi:
         parts = read_parts(origin)
         if trimmed:
@@ -305,7 +459,17 @@ def process(
 
     grade = None
     if graded:
-        progress("Dando a nota...")
+        if not is_midi and can_separate():
+            _sep_stage(
+                progress,
+                "separate.htdemucs",
+                "htdemucs:vocals",
+                source_audio,
+                workdir,
+                "Separando a voz para dar a nota...",
+            )
+            separate(source_audio, "vocals", workdir / "separated", on_progress=stepper(progress))
+        stage(progress, "grade", "Dando a nota...")
         if is_midi:
             auto_notes, _ = combine_parts(parts)
             ref = grading.reference_notes(skyline(drop_ghost_notes(auto_notes), 1, 0.06, 0.02))
@@ -314,7 +478,7 @@ def process(
             ref = grading.reference_audio(_melody_reference(source_audio, workdir), pre, span)
         grade = round(grading.score(ref, segments), 3)
 
-    progress("Gerando a onda quadrada...")
+    stage(progress, "render", "Gerando a onda quadrada...")
     suffix = f".t{chosen_part}" if chosen_part is not None and part is not None else ""
     if method != "melody":  # cada forma de conversão tem o próprio arquivo
         suffix += f".{method}"
@@ -387,11 +551,19 @@ def _find_voice(audio: Path, workdir: Path, progress: Progress) -> tuple[list, P
     """
     if not can_separate():
         return [], audio, 0.0
-    progress("Separando a voz com Demucs (CPU, pode levar minutos)...")
-    voice = separate(audio, "vocals", workdir / "separated")
+    _sep_stage(
+        progress,
+        "separate.htdemucs",
+        "htdemucs:vocals",
+        audio,
+        workdir,
+        "Separando a voz com Demucs (CPU, pode levar minutos)...",
+    )
+    voice = separate(audio, "vocals", workdir / "separated", on_progress=stepper(progress))
     sung, length = _is_sung(voice, audio)
     if not sung:
         return [], audio, length
+    stage(progress, "voice", "Lendo as notas cantadas...")
     return voice_notes(voice), voice.with_name("no_vocals.wav"), length
 
 

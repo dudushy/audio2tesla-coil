@@ -35,10 +35,15 @@
         <coil-feedback [jobId]="job().id" [tags]="tags()" (saved)="rated.emit()" />
         <a shyButton [block]="true" [routerLink]="['/track', job().id]">Abrir no editor</a>
       }
+      @case ('running') {
+        <coil-progress-line
+          [message]="job().message"
+          [progress]="job().progress"
+          [label]="'Andamento: ' + name()"
+        />
+      }
       @default {
-        <p class="waiting muted">
-          <shy-spinner size="sm" />{{ job().status === 'queued' ? 'Na fila…' : job().message }}
-        </p>
+        <p class="waiting muted"><shy-spinner size="sm" />Na fila…</p>
       }
     }
   </article>

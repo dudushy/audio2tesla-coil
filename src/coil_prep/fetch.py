@@ -1,5 +1,6 @@
 """Baixa o áudio de uma URL (YouTube etc.) com yt-dlp e converte para WAV (e MP3, opcional)."""
 
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -27,8 +28,16 @@ def _load_ydl():
     return YoutubeDL
 
 
-def fetch(url: str, out_dir: Path = DEFAULT_DIR, ydl_cls=None, cookies: Path | None = None) -> Path:
+def fetch(
+    url: str,
+    out_dir: Path = DEFAULT_DIR,
+    ydl_cls=None,
+    cookies: Path | None = None,
+    on_progress: Callable[[float], None] | None = None,
+) -> Path:
     """Baixa o melhor áudio de `url` para `out_dir` como WAV 44,1 kHz; devolve o caminho do WAV.
+
+    `on_progress` recebe a fração já baixada (0..1), quando o site informa o tamanho.
 
     WAV é o formato de trabalho: converter de novo para MP3 adicionaria mais uma geração de perda
     (a fonte do YouTube já é Opus/AAC).
@@ -48,6 +57,8 @@ def fetch(url: str, out_dir: Path = DEFAULT_DIR, ydl_cls=None, cookies: Path | N
         "postprocessors": postprocessors,
         "postprocessor_args": {"extractaudio": ["-ar", str(RATE)]},
     }
+    if on_progress is not None:
+        opts["progress_hooks"] = [_hook(on_progress)]
     if cookies is not None and cookies.is_file():
         opts["cookiefile"] = str(cookies)  # exportado do navegador pelo usuário (ver README)
     try:
@@ -69,3 +80,16 @@ def fetch(url: str, out_dir: Path = DEFAULT_DIR, ydl_cls=None, cookies: Path | N
     if not wav.exists():
         raise FetchError(f"WAV esperado não foi criado: {wav}")
     return wav
+
+
+def _hook(on_progress: Callable[[float], None]) -> Callable[[dict], None]:
+    """Gancho do yt-dlp: converte bytes baixados em fração (ignora quando o total é desconhecido)."""
+
+    def hook(d: dict) -> None:
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if d.get("status") == "downloading" and total:
+            on_progress(min(d.get("downloaded_bytes", 0) / total, 1.0))
+        elif d.get("status") == "finished":
+            on_progress(1.0)
+
+    return hook

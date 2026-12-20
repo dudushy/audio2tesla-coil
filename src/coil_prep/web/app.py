@@ -497,6 +497,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             "source": first.source,
             "title": title,
             "jobs": [j.to_dict() for j in made],
+            "progress": jobs.batch_progress(batch_id),
         }
 
     @app.post("/api/jobs/{job_id}/part")

@@ -18,7 +18,7 @@ def song(tmp_path, monkeypatch):
     asked = []
 
     def run(gain: float, installed: bool = True):
-        def separate(audio, stem, out_dir):
+        def separate(audio, stem, out_dir, *_args, **_kw):
             out_dir.mkdir(parents=True, exist_ok=True)
             write_wav(out_dir / "vocals.wav", gain * sine(220, 4.0))
             return out_dir / "vocals.wav"

@@ -1,3 +1,4 @@
+import io
 import subprocess
 
 import pytest
@@ -7,19 +8,32 @@ from coil_prep import separate as sep
 from coil_prep.pipeline import process
 
 
+def fake_popen(on_cmd, stderr: str = ""):
+    """Popen falso do Demucs: chama `on_cmd(cmd)` (que cria os stems) e escreve `stderr`."""
+
+    class Proc:
+        def __init__(self, cmd, **kwargs):
+            on_cmd(cmd)
+            self.stderr = io.StringIO(stderr)
+
+        def wait(self):
+            return 0
+
+    return Proc
+
+
 def test_separate_runs_demucs_once_then_uses_cache(tmp_path, monkeypatch):
     src = tmp_path / "Minha Música [x].mp3"
     src.write_bytes(b"")
     calls = []
 
-    def fake_run(cmd, check=False, **kwargs):
+    def make(cmd):
         calls.append(cmd)
         out = sep.stem_path(src, "vocals", tmp_path / "out")  # arquivo que o Demucs criaria
         out.parent.mkdir(parents=True)
         out.write_bytes(b"x")
-        return subprocess.CompletedProcess(cmd, 0)
 
-    monkeypatch.setattr(sep.subprocess, "run", fake_run)
+    monkeypatch.setattr(sep.subprocess, "Popen", fake_popen(make))
     monkeypatch.setattr(sep.importlib.util, "find_spec", lambda name: object())
     first = sep.separate(src, "vocals", tmp_path / "out")
     again = sep.separate(src, "vocals", tmp_path / "out")
@@ -77,15 +91,14 @@ def test_piano_uses_six_stem_model_and_own_cache(tmp_path, monkeypatch):
     src.write_bytes(b"")
     seen = []
 
-    def fake_run(cmd, check=False, **kwargs):
+    def make(cmd):
         seen.append(cmd)
         model = cmd[cmd.index("-n") + 1]
         out = sep.stem_path(src, "piano", tmp_path / "out", model)
         out.parent.mkdir(parents=True)
         out.write_bytes(b"x")
-        return subprocess.CompletedProcess(cmd, 0)
 
-    monkeypatch.setattr(sep.subprocess, "run", fake_run)
+    monkeypatch.setattr(sep.subprocess, "Popen", fake_popen(make))
     monkeypatch.setattr(sep.importlib.util, "find_spec", lambda name: object())
     got = sep.separate(src, "piano", tmp_path / "out")
     assert got == tmp_path / "out" / "htdemucs_6s" / "m" / "piano.wav"

@@ -11,9 +11,11 @@ separador escolhido (a separação de piano é a mais fraca dos modelos).
 
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from .downloads import fetch
@@ -21,6 +23,9 @@ from .ffmpeg import run_ffmpeg
 
 STEMS = ("vocals", "other", "bass", "drums", "piano", "guitar")
 SEPARATOR_CHOICES = ("demucs", "demucs_hq", "roformer")
+MODEL_COUNT = {"htdemucs_ft": 4}  # sacola de modelos: uma barra de progresso por modelo
+BAR = re.compile(r"\|\s*([\d.]+)/([\d.]+)\s*\[")  # "| 52.6/117.0 [" da barra do tqdm
+OnProgress = Callable[[float], None]
 MODEL = "htdemucs"
 DEMUCS_MODELS = {"demucs": "htdemucs", "demucs_hq": "htdemucs_ft"}
 SIX_STEMS = "htdemucs_6s"
@@ -58,9 +63,16 @@ def stem_path(src: Path, stem: str, out_dir: Path, model: str = MODEL) -> Path:
 
 
 def separate(
-    src: Path, stem: str = DEFAULT_STEM, out_dir: Path = DEFAULT_DIR, separator: str = "demucs"
+    src: Path,
+    stem: str = DEFAULT_STEM,
+    out_dir: Path = DEFAULT_DIR,
+    separator: str = "demucs",
+    on_progress: OnProgress | None = None,
 ) -> Path:
-    """Devolve o WAV do stem pedido, separando só se ainda não existir em `out_dir`."""
+    """Devolve o WAV do stem pedido, separando só se ainda não existir em `out_dir`.
+
+    `on_progress` recebe a fração já separada (0..1), lida da barra que o Demucs imprime.
+    """
     if stem not in STEMS:
         raise ValueError(f"parte inválida: {stem}")
     model = model_for(stem, separator)
@@ -69,10 +81,12 @@ def separate(
         return target
     if model == "roformer":
         return _roformer(src, target)
-    return _demucs(src, stem, out_dir, model, target)
+    return _demucs(src, stem, out_dir, model, target, on_progress)
 
 
-def separate_band(src: Path, out_dir: Path = DEFAULT_DIR) -> dict[str, Path]:
+def separate_band(
+    src: Path, out_dir: Path = DEFAULT_DIR, on_progress: OnProgress | None = None
+) -> dict[str, Path]:
     """Voz, baixo, bateria e o resto ("other") numa passada só do Demucs: {parte: WAV}.
 
     Custa o mesmo que separar só a voz. Também grava a soma sem a voz (`no_vocals.wav`), que o
@@ -81,7 +95,7 @@ def separate_band(src: Path, out_dir: Path = DEFAULT_DIR) -> dict[str, Path]:
     stems = {s: stem_path(src, s, out_dir) for s in ("vocals", "drums", "bass", "other")}
     backing = stems["vocals"].with_name("no_vocals.wav")
     if not all(p.exists() for p in stems.values()):
-        _demucs(src, None, out_dir, MODEL, stems["vocals"])
+        _demucs(src, None, out_dir, MODEL, stems["vocals"], on_progress)
     if not backing.exists():
         inputs = [a for s in ("drums", "bass", "other") for a in ("-i", str(stems[s]))]
         partial = backing.with_name("no_vocals.part.wav")
@@ -90,7 +104,14 @@ def separate_band(src: Path, out_dir: Path = DEFAULT_DIR) -> dict[str, Path]:
     return stems
 
 
-def _demucs(src: Path, stem: str | None, out_dir: Path, model: str, target: Path) -> Path:
+def _demucs(
+    src: Path,
+    stem: str | None,
+    out_dir: Path,
+    model: str,
+    target: Path,
+    on_progress: OnProgress | None = None,
+) -> Path:
     """Separa `stem` do resto, ou as 4 partes se `stem` é None."""
     if not can_separate():
         raise RuntimeError(
@@ -103,11 +124,59 @@ def _demucs(src: Path, stem: str | None, out_dir: Path, model: str, target: Path
         *(["--two-stems", stem] if stem else []), "-o", str(out_dir), str(src),
     ]  # fmt: skip
     # saída capturada: o TUI ocupa o terminal, então o Demucs não pode escrever nele
-    result = subprocess.run(cmd, check=False, capture_output=True, text=True)
-    if result.returncode != 0 or not target.exists():
-        tail = (result.stderr or "").strip().splitlines()[-5:]
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace"
+    )
+    bars = BarReader(MODEL_COUNT.get(model, 1), on_progress)
+    assert proc.stderr is not None
+    for chunk in iter(lambda: proc.stderr.read(256), ""):
+        bars.feed(chunk)
+    code = proc.wait()
+    if code != 0 or not target.exists():
+        tail = bars.text().strip().splitlines()[-5:]
         raise RuntimeError(f"Demucs falhou ao separar {src}:\n" + "\n".join(tail))
     return target
+
+
+class BarReader:
+    """Lê as barras do tqdm que o Demucs escreve no stderr ("  45%|███ | 52.6/117.0 [...]").
+
+    O htdemucs_ft roda 4 modelos em sequência, cada um com a própria barra: a fração total
+    soma as barras já completas. Guarda o fim do texto para a mensagem de erro.
+    """
+
+    def __init__(self, models: int = 1, on_progress: OnProgress | None = None) -> None:
+        self.models = max(models, 1)
+        self.on_progress = on_progress
+        self.finished = 0  # barras que chegaram ao fim
+        self.last = 0.0
+        self._pending = ""
+        self._tail = ""
+
+    def feed(self, chunk: str) -> None:
+        self._tail = (self._tail + chunk)[-4000:]
+        pieces = re.split(r"[\r\n]", self._pending + chunk)
+        self._pending = pieces.pop()
+        for piece in pieces:
+            self._line(piece)
+
+    def _line(self, line: str) -> None:
+        m = BAR.search(line)
+        if not m:
+            return
+        done, total = float(m.group(1)), float(m.group(2))
+        if total <= 0:
+            return
+        frac = min(done / total, 1.0)
+        if frac < self.last and (self.last >= 0.99 or frac < self.last - 0.3):
+            # a barra recomeçou: outro modelo da sacola
+            self.finished += 1
+        self.last = frac
+        if self.on_progress is not None:
+            self.on_progress(min((self.finished + frac) / self.models, 1.0))
+
+    def text(self) -> str:
+        return self._tail
 
 
 def _roformer(src: Path, target: Path) -> Path:

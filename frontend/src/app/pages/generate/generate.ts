@@ -35,6 +35,7 @@ import { isNotesFile, parseTime } from '../../core/music';
 import { MicRecorder } from '../../core/recorder';
 import { SolePlayer } from '../../core/sole-player';
 import { storage } from '../../core/storage';
+import { type BatchProgress, batchValue, type JobProgress } from '../../core/progress';
 import type { AppState, Batch, Job, JobStatus } from '../../core/types';
 import {
   HUM_PICK,
@@ -46,6 +47,7 @@ import {
 } from '../../core/variations';
 import { bitmidiFetch } from '../../shared/bitmidi';
 import { CatalogSearch } from '../../shared/catalog-search';
+import { ProgressLine } from '../../shared/progress-line';
 import { Status, type StatusMessage } from '../../shared/status';
 import { METHOD_OPTIONS, PRESET_OPTIONS, SEPARATOR_OPTIONS, STEM_OPTIONS } from './options';
 import { VariationCard } from './variation-card';
@@ -69,6 +71,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     FormsModule,
     IconComponent,
     InputComponent,
+    ProgressLine,
     RadioComponent,
     RadioGroupComponent,
     SolePlayer,
@@ -153,6 +156,25 @@ export class Generate {
   });
   private readonly by = (status: JobStatus) => this.jobs().filter((j) => j.status === status).length;
   protected readonly waiting = computed(() => this.by('queued'));
+  private readonly batchProgress = signal<BatchProgress | null>(null);
+  /** Maior fração já mostrada no lote: a barra geral nunca volta. */
+  private shownValue = 0;
+  /** Andamento do lote inteiro, no formato da barra de uma variação. */
+  protected readonly overall = computed<JobProgress | null>(() => {
+    const p = this.batchProgress();
+    const active = this.waiting() + this.by('running');
+    // uma variação só já tem a própria barra no cartão
+    if (!p || !active || this.jobs().filter((j) => j.status !== 'canceled').length < 2) return null;
+    this.shownValue = Math.max(this.shownValue, batchValue(p));
+    return { value: this.shownValue, eta: p.eta, elapsed: p.elapsed, stage: null, rough: p.rough };
+  });
+  protected readonly overallText = computed(() => {
+    const ahead = this.batchProgress()?.ahead ?? 0;
+    if (ahead) return `Esperando ${ahead} ${ahead === 1 ? 'variação' : 'variações'} de outra música`;
+    const total = this.jobs().filter((j) => j.status !== 'canceled').length;
+    const current = this.by('done') + this.by('error') + 1;
+    return this.by('running') ? `Gerando a variação ${current} de ${total}` : 'Na fila…';
+  });
   protected readonly summary = computed(() => {
     const parts = [`${this.by('done')} prontas`];
     if (this.by('running')) parts.push('1 gerando');
@@ -335,6 +357,8 @@ export class Generate {
     this.batchId.set(batch.id);
     this.jobs.set(batch.jobs);
     this.batchTitle.set(batch.title ?? '');
+    this.shownValue = 0;
+    this.batchProgress.set(batch.progress ?? null);
     storage.set(BATCH_KEY, batch.id);
     // com resultado na tela, o formulário recolhe e as variações sobem para o topo
     this.showForm.set(false);
@@ -389,6 +413,7 @@ export class Generate {
       this.status.set(null);
     }
     this.jobs.set(batch.jobs);
+    this.batchProgress.set(batch.progress ?? null);
     if (batch.title) this.batchTitle.set(batch.title);
     if (batch.jobs.some((j) => j.status === 'queued' || j.status === 'running')) this.schedule(1000);
   }
