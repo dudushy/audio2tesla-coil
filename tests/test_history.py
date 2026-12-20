@@ -146,3 +146,66 @@ def test_popular_shelves_survive_a_broken_source(monkeypatch):
     assert shelves["bitmidi"]["results"][0]["action"]["type"] == "link"
     assert len(shelves["classic"]["results"]) >= 10
     library._popular_cache.clear()
+
+
+def fake_shelves(monkeypatch, calls: list, gate=None):
+    """Todas as prateleiras com um construtor falso que conta as chamadas."""
+
+    def build(key):
+        def run():
+            calls.append(key)
+            if gate is not None:
+                gate.wait(5)
+            return [{"title": f"{key} {len(calls)}"}]
+
+        return run
+
+    shelves = {k: (*v[:3], build(k)) for k, v in library.SHELVES.items()}
+    monkeypatch.setattr(library, "SHELVES", shelves)
+    library._popular_cache.clear()
+    library._building.clear()
+
+
+def test_warm_fills_the_shelves_before_the_first_visit(monkeypatch):
+    calls: list = []
+    fake_shelves(monkeypatch, calls)
+    library.warm()
+    for f in list(library._building.values()):
+        f.result(timeout=5)
+    before = len(calls)
+    shelves = library.popular()["shelves"]
+    assert before == len(library.SHELVES) and len(calls) == before  # a visita não foi aos sites
+    assert all(s["results"] and "error" not in s for s in shelves)
+    library._popular_cache.clear()
+
+
+def test_visits_during_the_build_share_the_same_request(monkeypatch):
+    import threading
+
+    calls: list = []
+    gate = threading.Event()
+    fake_shelves(monkeypatch, calls, gate)
+    library.warm()
+    visits = [threading.Thread(target=library.popular) for _ in range(3)]
+    for t in visits:
+        t.start()
+    gate.set()
+    for t in visits:
+        t.join(10)
+    assert sorted(calls) == sorted(library.SHELVES)  # cada site, uma vez só
+    library._popular_cache.clear()
+
+
+def test_stale_shelf_shows_the_old_list_while_it_refreshes(monkeypatch):
+    calls: list = []
+    fake_shelves(monkeypatch, calls)
+    old = {"id": "week", "title": "x", "results": [{"title": "antiga"}]}
+    for k in library.SHELVES:
+        library._popular_cache[k] = (time.monotonic() - library.POPULAR_TTL - 1, old | {"id": k})
+    shelves = library.popular()["shelves"]
+    assert all(s["results"][0]["title"] == "antiga" for s in shelves)  # resposta na hora
+    for f in list(library._building.values()):
+        f.result(timeout=5)
+    fresh = library.popular()["shelves"]
+    assert all(s["results"][0]["title"] != "antiga" for s in fresh)
+    library._popular_cache.clear()

@@ -55,6 +55,7 @@ def test_same_port_serves_http_and_https_and_redirects_lan_pages(tmp_path):
         "COIL_DATA": str(tmp_path),
         "COIL_HOST": "127.0.0.1",
         "COIL_PORT": str(port),
+        "COIL_WARM": "0",  # sem ir aos sites de música no teste
         "PATH": str(__import__("os").environ["PATH"]),
     }
     proc = subprocess.Popen([sys.executable, "-m", "coil_prep.web.serve"], env=env)

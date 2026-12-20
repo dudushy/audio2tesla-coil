@@ -8,8 +8,9 @@ sem derrubar as outras. Todos os resultados vêm no mesmo formato, com a origem 
 """
 
 import re
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 
 from . import (
     beatsaver,
@@ -510,6 +511,8 @@ def search(q: str, source: str | None = None, page: int = 0) -> dict:
 
 POPULAR_TTL = 6 * 3600.0  # s; o ranking dos sites muda devagar
 _popular_cache: dict[str, tuple[float, dict]] = {}
+_building: dict[str, Future] = {}  # prateleira sendo montada agora: quem pedir espera a mesma
+_building_lock = threading.Lock()
 
 
 def _downloads(n) -> str:
@@ -643,11 +646,9 @@ SHELVES = {
 
 
 def _shelf(key: str) -> dict:
+    """Monta a prateleira (vai ao site) e guarda no cache se veio alguma coisa."""
     title, about, source, build = SHELVES[key]
     info = {"id": key, "title": title, "about": about, "source": SOURCES[source]["label"]}
-    hit = _popular_cache.get(key)
-    if hit and time.monotonic() - hit[0] < POPULAR_TTL:
-        return hit[1]
     try:
         items = build()
     except Exception:  # noqa: BLE001 - site fora do ar ou HTML mudou: só esta prateleira falha
@@ -658,13 +659,48 @@ def _shelf(key: str) -> dict:
     return data
 
 
+def _build(key: str) -> Future:
+    """Montagem da prateleira em segundo plano, uma por vez: pedidos juntos esperam a mesma."""
+    with _building_lock:
+        running = _building.get(key)
+        if running is None or running.done():
+            running = _building[key] = _pool.submit(_shelf, key)
+        return running
+
+
+def warm() -> None:
+    """Enche o cache das prateleiras ao subir o servidor, sem esperar.
+
+    Sem isso, a 1ª visita depois de um restart esperava os sites e a prateleira mais lenta
+    (Midis101) passava dos 20 s, aparecendo vazia com "demorou demais para responder".
+    """
+    for key in SHELVES:
+        _build(key)
+
+
 def popular() -> dict:
-    """Todas as prateleiras em paralelo; a que demorar aparece com erro, sem segurar as outras."""
-    futures = {k: _pool.submit(_shelf, k) for k in SHELVES}
+    """Todas as prateleiras em paralelo; a que demorar aparece com erro, sem segurar as outras.
+
+    Cache vencido continua aparecendo enquanto a versão nova é montada em segundo plano.
+    """
+    now = time.monotonic()
+    ready: dict[str, dict] = {}
+    futures: dict[str, Future] = {}
+    for k in SHELVES:
+        hit = _popular_cache.get(k)
+        if hit is None:
+            futures[k] = _build(k)
+            continue
+        if now - hit[0] >= POPULAR_TTL:
+            _build(k)  # atualiza para a próxima visita; esta já mostra a anterior
+        ready[k] = hit[1]
     wait(futures.values(), timeout=TIMEOUT)
     shelves = []
-    for k, f in futures.items():
-        title, about, source, _ = SHELVES[k]
+    for k, (title, about, source, _) in SHELVES.items():
+        if k in ready:
+            shelves.append(ready[k])
+            continue
+        f = futures[k]
         shelves.append(
             f.result()
             if f.done()

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import uvicorn
 
+from .. import library
 from .app import create_app
 
 TLS_HANDSHAKE = b"\x16"
@@ -142,6 +143,8 @@ def front(plain_port: int, tls_port: int):
 
 async def serve(data_dir: Path, host: str, port: int, lan_ip: str = "", https: bool = True) -> None:
     app = create_app(data_dir)
+    if os.environ.get("COIL_WARM", "1") != "0":
+        library.warm()  # prateleiras prontas antes da 1ª visita (os sites são lentos a frio)
     if https:
         try:
             cert, key = ensure_certificate(data_dir / "tls", lan_ip)
