@@ -1,4 +1,4 @@
-@use 'coil' as *;
+@use "coil" as *;
 
 // A tela é do instrumento: a coluna ocupa toda a área da casca e a grade fica com o que sobra.
 :host {
@@ -60,6 +60,7 @@
 
 // --- pads: cor por oitava (--hue) ---
 .pad,
+// Teclas de piano: cores de objeto (branca e preta) fixas nos dois temas, tiradas da escala neutra da lib.
 .key {
   display: flex;
   flex-direction: column;
@@ -104,7 +105,7 @@
   border-bottom-right-radius: var(--shy-radius-lg);
   border-bottom-left-radius: var(--shy-radius-lg);
   background-color: hsl(var(--hue) 65% 68%);
-  color: #111;
+  color: var(--shy-neutral-950);
 
   b {
     font-size: var(--shy-text-md);
@@ -118,7 +119,7 @@
     --edge: hsl(var(--hue) 55% 16%);
 
     background-color: hsl(var(--hue) 55% 24%);
-    color: #fff;
+    color: var(--shy-neutral-50);
   }
 
   // Fora da faixa calibrada: listrada e tracejada, sem depender da cor.
@@ -133,7 +134,8 @@
     background-image: repeating-linear-gradient(
       45deg,
       transparent 0 calc(var(--shy-responsive-unit) * 3),
-      var(--shy-color-border) calc(var(--shy-responsive-unit) * 3) calc(var(--shy-responsive-unit) * 4)
+      var(--shy-color-border) calc(var(--shy-responsive-unit) * 3)
+        calc(var(--shy-responsive-unit) * 4)
     );
     color: var(--shy-color-text);
   }
@@ -150,7 +152,7 @@
 
     background-color: hsl(var(--hue) 95% 88%);
     background-image: none;
-    color: #111;
+    color: var(--shy-neutral-950);
     transform: scale(0.96);
   }
 }
@@ -184,14 +186,14 @@
   border-right-width: var(--shy-border-width);
   border-bottom-width: var(--shy-border-width);
   border-left-width: var(--shy-border-width);
-  border-top-color: #555;
-  border-right-color: #555;
-  border-bottom-color: #555;
-  border-left-color: #555;
+  border-top-color: var(--shy-neutral-600);
+  border-right-color: var(--shy-neutral-600);
+  border-bottom-color: var(--shy-neutral-600);
+  border-left-color: var(--shy-neutral-600);
   border-bottom-right-radius: var(--shy-radius-lg);
   border-bottom-left-radius: var(--shy-radius-lg);
-  background-color: #f7f7f8;
-  color: #222;
+  background-color: var(--shy-neutral-50);
+  color: var(--shy-neutral-850);
 
   b {
     font-size: calc(var(--shy-responsive-unit) * 5);
@@ -200,8 +202,8 @@
   &.black {
     z-index: 1;
     height: 60%;
-    background-color: #17171b;
-    color: #fff;
+    background-color: var(--shy-neutral-900);
+    color: var(--shy-neutral-50);
 
     b {
       font-size: calc(var(--shy-responsive-unit) * 4);
@@ -212,23 +214,25 @@
     background-image: repeating-linear-gradient(
       45deg,
       transparent 0 calc(var(--shy-responsive-unit) * 2.5),
-      rgb(128 128 128 / 45%) calc(var(--shy-responsive-unit) * 2.5) calc(var(--shy-responsive-unit) * 3.5)
+      color-mix(in srgb, var(--shy-neutral-500) 45%, transparent)
+        calc(var(--shy-responsive-unit) * 2.5)
+        calc(var(--shy-responsive-unit) * 3.5)
     );
   }
 
   &:disabled {
-    background-color: #8b8d93;
+    background-color: var(--shy-neutral-500);
     color: transparent;
 
     &.black {
-      background-color: #4a4b51;
+      background-color: var(--shy-neutral-700);
     }
   }
 
   &.on {
     background-color: hsl(var(--hue) 90% 62%);
     background-image: none;
-    color: #111;
+    color: var(--shy-neutral-950);
   }
 }
 
