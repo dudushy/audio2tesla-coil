@@ -2,7 +2,7 @@
 
 🇧🇷 Português · [🇬🇧 English](README.en.md)
 
-App web (roda em Docker) que transforma uma música (link do YouTube ou arquivo) na **melodia em onda quadrada**, pronta para tocar em um **plasma speaker** (mini bobina de Tesla musical) ligado por cabo P2 (3,5 mm) a um notebook.
+App web (roda em Docker) que transforma uma música (link do YouTube ou do Spotify, ou arquivo) na **melodia em onda quadrada**, pronta para tocar em um **plasma speaker** (mini bobina de Tesla musical) ligado por cabo P2 (3,5 mm) a um notebook.
 
 ## O que é e o que não é
 
@@ -146,6 +146,8 @@ Uma quadrada monofônica tem timbre fixo; o que dá para variar é o **duty** (l
 ### Baixar de links
 
 O download usa o [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) e converte para WAV 44,1 kHz, o formato de trabalho (a fonte do YouTube já é Opus/AAC; passar por MP3 só adicionaria perda). Baixe só conteúdo que você tem direito de usar: os termos do YouTube restringem downloads fora dos meios oficiais. O yt-dlp quebra quando o YouTube muda; atualize com `docker compose build --no-cache`. Nunca versione áudio.
+
+**Links do Spotify** (`open.spotify.com/track/…`): o áudio do Spotify é protegido por DRM e o app **não** o baixa. Da página pública da faixa ele lê só o título, o artista e a duração (sem conta nem chave de API), procura a mesma gravação no YouTube e segue com o link do vídeo. A escolha exige o título e o artista, aceita no máximo 20 s de diferença na duração e descarta ao vivo, cover, karaokê, remix e afins, a não ser que o título do Spotify também diga isso. Se nada servir, o app avisa em vez de gerar a música errada; o título do vídeo escolhido aparece no lote para você conferir. Álbum, playlist, podcast e link curto (`spotify.link`) não são aceitos. A qualidade é a do YouTube: o WAV é só o formato de trabalho. Código: `src/coil_prep/spotify.py`.
 
 ### "Sign in to confirm you're not a bot"
 

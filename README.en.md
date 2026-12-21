@@ -2,7 +2,7 @@
 
 [🇧🇷 Português](README.md) · 🇬🇧 English
 
-Web app (runs in Docker) that turns a song (YouTube link or file) into its **melody as a square wave**, ready to play on a **plasma speaker** (musical mini Tesla coil) connected by a 3.5 mm cable to a laptop.
+Web app (runs in Docker) that turns a song (YouTube or Spotify link, or file) into its **melody as a square wave**, ready to play on a **plasma speaker** (musical mini Tesla coil) connected by a 3.5 mm cable to a laptop.
 
 The coil plays **one note at a time** as a low-fidelity square wave, so the app does not "clean" the mix: it extracts the **melody** only and renders it as a square wave inside the frequency range the coil plays well.
 
@@ -70,6 +70,7 @@ Open **http://localhost:1337** (or `http://<laptop-IP>:1337` from another device
 - **Progress and remaining time:** while generating, each result shows the current stage, a progress bar, the elapsed time and an estimate of the time left; batches also get an overall bar that accounts for the queue and for stems already separated (cached). Download and Demucs report their own progress; the other stages use this machine's speed, learned on every run and stored in `data/timings.json` (delete it to reset). The first estimate on a new machine is a bit high and settles from the second run on. See `src/coil_prep/progress.py`.
 - Rate each result (👍/👎 + reason) after trying it on the coil; ratings go to `data/feedback.jsonl` and the app suggests the stem with the best average.
 - Port **1337** is published on `0.0.0.0` (LAN). The API has no authentication and downloads videos on request: trusted networks only; use `COIL_BIND=127.0.0.1` for local-only. On Windows with WSL in `mirrored` networking mode, the WSL firewall blocks other devices: run `./start.sh --liberar-firewall` once (asks for Windows administrator rights; opens TCP 1337 only; undo with `Remove-NetFirewallHyperVRule -Name 'audio2tesla-coil-1337'`). The new **Soundpad** page (`/soundpad`) is a full-screen grid of all notes (one pad per note, one colour per octave) with multi-touch chords, record/playback, WAV/MP3/MIDI/NBS export, a piano layout, a minimum tap length (so short taps survive Bluetooth) and a full-screen mode. With **Só as notas calibradas** (calibrated notes only) checked only the calibrated notes are shown.
+- **Spotify track links** are accepted, but Spotify audio is DRM-protected and never downloaded: the app reads only the title, artist and duration from the public track page (no account or API key), finds the same recording on YouTube (within 20 s, no live/cover/remix versions unless the title says so) and uses that video. Albums, playlists, podcasts and `spotify.link` short links are not supported. See `src/coil_prep/spotify.py`.
 - Download only content you have the right to use; YouTube's terms restrict downloads outside official means. Never commit audio.
 
 ⚠️ High voltage and plasma arc: follow the manufacturer's instructions and keep the volume low.

@@ -24,14 +24,14 @@
           <shy-tabs label="Fonte" [value]="source()" (valueChange)="source.set($any($event))">
             <shy-tab value="url" label="Link">
               <div class="panel">
-                <shy-form-field label="Link do vídeo" hint="YouTube e outros sites de vídeo">
+                <shy-form-field label="Link da música" hint="YouTube, Spotify (só músicas) e outros sites de vídeo">
                   <input
                     shyInput
                     type="url"
                     name="url"
                     inputmode="url"
                     autocomplete="off"
-                    placeholder="https://www.youtube.com/watch?v=…"
+                    placeholder="Link do YouTube ou Spotify"
                     [(ngModel)]="url"
                   />
                 </shy-form-field>

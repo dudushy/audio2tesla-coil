@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -33,6 +34,7 @@ from .. import (
     recording,
     ringtones,
     scores,
+    spotify,
     ultrastar,
     xivmidi,
 )
@@ -386,6 +388,16 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         if url:
             if not is_url(url):
                 raise HTTPException(422, "o link precisa começar com http:// ou https://")
+            if spotify.is_spotify(url):  # vira o link do YouTube antes de entrar na fila
+                try:
+                    found = await run_in_threadpool(spotify.find, url, data_dir / "cookies.txt")
+                except ValueError as e:
+                    raise HTTPException(422, str(e)) from None
+                except OSError:
+                    raise HTTPException(
+                        502, "não consegui consultar o Spotify ou o YouTube agora"
+                    ) from None
+                return found.url, False
             return url, False
         name, ext = safe_name(file.filename)
         if ext not in (RECORDING_EXTS if is_recording else UPLOAD_EXTS):
@@ -465,7 +477,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         if is_recording:
             kind, title = "gravação", "Gravação de " + time.strftime("%d/%m às %H:%M")
         elif url.strip():
-            kind, title = "link", url.strip()
+            kind, title = "link", source  # o do Spotify já virou o do YouTube
         else:
             kind, title = "arquivo", display_title(Path(source).name)
         history.record(data_dir, kind, source, title)
