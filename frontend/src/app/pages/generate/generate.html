@@ -255,13 +255,18 @@
             [job]="job"
             [suggested]="!!suggestion() && job.stem === suggestion()"
             [best]="job.id === bestId()"
+            [recommended]="job.id === recommendedId()"
+            [chosen]="job.id === picked()"
+            [canPick]="canPick()"
             [tags]="state()?.tags ?? []"
-            (rated)="refreshState()"
+            (rated)="refreshState(); poll()"
+            (pick)="pickBest(job.id)"
           />
         }
       </div>
       <p class="muted small">
-        Ouça cada uma, avalie e abra a melhor no editor. As avaliações ensinam o app a sugerir o melhor som.
+        Ouça cada uma, marque a que soou melhor e abra-a no editor. Cada avaliação ensina o app a escolher
+        melhor nas próximas músicas. {{ learningText() }}
       </p>
       @if (bestId()) {
         <p class="muted small">

@@ -91,7 +91,7 @@ export class Feedback {
       );
       this.done.set(true);
       this.message.set(
-        `Avaliação salva: soou ${rating === 1 ? 'bem' : 'ruim'}. Ela ajuda a sugerir o melhor som nas próximas.` +
+        `Avaliação salva: soou ${rating === 1 ? 'bem' : 'ruim'}. Ela ensina o app a escolher melhor nas próximas.` +
           (info.edit_recorded ? ' Suas edições também foram registradas como comparação.' : ''),
       );
       // os botões somem: o foco vai para a confirmação

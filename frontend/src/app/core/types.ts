@@ -75,6 +75,10 @@ export interface Batch {
   /** Nome legível da música (sem o hash do arquivo); vazio = link ainda não baixado. */
   title?: string;
   progress?: BatchProgress;
+  /** Variação marcada como a que soou melhor (uma por lote). */
+  picked?: string | null;
+  /** Chance de 👍 que o app aprendeu a dar a cada variação pronta (vazio = ainda aprendendo). */
+  learned?: Record<string, number>;
 }
 
 export interface Profile {
@@ -87,6 +91,8 @@ export interface AppState {
   tags: string[];
   suggestion: string | null;
   ratings: number;
+  /** Avaliações que o modelo já usa e quantas ele pede antes de recomendar. */
+  learning?: { labels: number; needed: number };
   profile: Profile | null;
   /** Menor e maior nota MIDI testadas na calibragem. */
   coil_notes: [number, number];

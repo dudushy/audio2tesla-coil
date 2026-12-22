@@ -148,6 +148,23 @@ export class Generate {
   protected readonly suggestion = computed(() =>
     (this.state()?.ratings ?? 0) > 0 ? this.state()?.suggestion : null,
   );
+  protected readonly picked = signal<string | null>(null);
+  private readonly learned = signal<Record<string, number>>({});
+  /** A que o app recomenda pelo que aprendeu com as avaliações (só com duas ou mais prontas). */
+  protected readonly recommendedId = computed(() => {
+    const scores = Object.entries(this.learned());
+    if (scores.length < 2) return null;
+    return scores.reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  });
+  /** Dá para marcar a que soou melhor: duas ou mais prontas e nenhuma marcada ainda. */
+  protected readonly canPick = computed(() => !this.picked() && this.by('done') > 1);
+  protected readonly learningText = computed(() => {
+    const l = this.state()?.learning;
+    if (!l) return '';
+    if (l.labels >= l.needed) return `O app já aprendeu com ${l.labels} avaliações e recomenda uma das variações.`;
+    const left = l.needed - l.labels;
+    return `Faltam ${left} ${left === 1 ? 'avaliação' : 'avaliações'} para o app começar a recomendar.`;
+  });
   /** Lote inteligente: a variação pronta com a maior nota (só com duas ou mais para comparar). */
   protected readonly bestId = computed(() => {
     const graded = this.jobs().filter((j) => j.status === 'done' && j.result?.grade != null);
@@ -357,6 +374,8 @@ export class Generate {
     this.batchId.set(batch.id);
     this.jobs.set(batch.jobs);
     this.batchTitle.set(batch.title ?? '');
+    this.picked.set(batch.picked ?? null);
+    this.learned.set(batch.learned ?? {});
     this.shownValue = 0;
     this.batchProgress.set(batch.progress ?? null);
     storage.set(BATCH_KEY, batch.id);
@@ -383,7 +402,7 @@ export class Generate {
     if (document.visibilityState === 'visible' && this.batchId()) void this.poll();
   }
 
-  private async poll(): Promise<void> {
+  protected async poll(): Promise<void> {
     clearTimeout(this.timer);
     const id = this.batchId();
     let batch: Batch;
@@ -414,6 +433,8 @@ export class Generate {
     }
     this.jobs.set(batch.jobs);
     this.batchProgress.set(batch.progress ?? null);
+    this.picked.set(batch.picked ?? null);
+    this.learned.set(batch.learned ?? {});
     if (batch.title) this.batchTitle.set(batch.title);
     if (batch.jobs.some((j) => j.status === 'queued' || j.status === 'running')) this.schedule(1000);
   }
@@ -434,6 +455,19 @@ export class Generate {
     if (!ok) return;
     try {
       await this.api.post(`/api/batches/${this.batchId()}/cancel`, {});
+      void this.poll();
+    } catch (e) {
+      this.fail(messageOf(e));
+    }
+  }
+
+  /** Marca a variação que soou melhor: ela vence as outras prontas do lote. */
+  protected async pickBest(jobId: string): Promise<void> {
+    try {
+      await this.api.post(`/api/batches/${this.batchId()}/best`, { job_id: jobId });
+      this.picked.set(jobId);
+      this.announcer.say('Escolha salva. Ela ensina o app a escolher melhor nas próximas.');
+      await this.refreshState();
       void this.poll();
     } catch (e) {
       this.fail(messageOf(e));

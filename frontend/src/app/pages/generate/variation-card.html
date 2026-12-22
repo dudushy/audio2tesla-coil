@@ -8,6 +8,12 @@
       @if (best() && job().status === 'done') {
         <shy-badge intent="success"><shy-icon name="award-fill" /> maior nota</shy-badge>
       }
+      @if (recommended() && job().status === 'done') {
+        <shy-badge intent="primary"><shy-icon name="magic" /> recomendada</shy-badge>
+      }
+      @if (chosen()) {
+        <shy-badge intent="success"><shy-icon name="trophy-fill" /> sua escolha</shy-badge>
+      }
     </div>
     @switch (job().status) {
       @case ('canceled') {
@@ -32,6 +38,11 @@
             <shy-badge intent="success">sem avisos</shy-badge>
           }
         </div>
+        @if (canPick()) {
+          <button shyButton type="button" variant="soft" [block]="true" (click)="pick.emit()">
+            <shy-icon slot="start" name="trophy" />Esta soou melhor
+          </button>
+        }
         <coil-feedback [jobId]="job().id" [tags]="tags()" (saved)="rated.emit()" />
         <a shyButton [block]="true" [routerLink]="['/track', job().id]">Abrir no editor</a>
       }

@@ -1,5 +1,6 @@
 """Fila de jobs em memória com 1 worker: o Demucs em CPU é pesado, paralelizar só travaria a máquina."""
 
+import os
 import threading
 import time
 import uuid
@@ -25,7 +26,10 @@ from ..pipeline import (
 )
 from ..profile import load_profile
 from ..progress import DEFAULT_AUDIO_S, Timings, Tracker
+from ..worker import run as run_isolated
 
+# cada geração num processo à parte (ver worker.py); COIL_ISOLATE=0 roda no próprio servidor
+ISOLATE = os.environ.get("COIL_ISOLATE", "1") != "0"
 MAX_JOBS = 200  # histórico em memória (um lote grande tem dezenas); os arquivos ficam no volume
 
 
@@ -112,9 +116,9 @@ class Job:
 
 
 class JobManager:
-    def __init__(self, data_dir: Path, process_fn: Callable[..., Result] = process) -> None:
+    def __init__(self, data_dir: Path, process_fn: Callable[..., Result] | None = None) -> None:
         self.data_dir = data_dir
-        self.process_fn = process_fn
+        self.process_fn = process_fn or (run_isolated if ISOLATE else process)
         self._pool = ThreadPoolExecutor(max_workers=1)
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._lock = threading.Lock()

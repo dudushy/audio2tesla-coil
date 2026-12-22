@@ -27,6 +27,7 @@ from .. import (
     feedback,
     history,
     lakh,
+    learn,
     library,
     midis101,
     midiworld,
@@ -82,6 +83,10 @@ MAX_UPLOAD = 100 * 1024 * 1024  # 100 MB
 class FeedbackIn(BaseModel):
     rating: int
     tag: str | None = None
+
+
+class BestIn(BaseModel):
+    job_id: str  # variação que soou melhor no lote
 
 
 class NoteIn(BaseModel):
@@ -339,6 +344,19 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
     data_dir.mkdir(parents=True, exist_ok=True)
     jobs = manager or JobManager(data_dir)
     edit_lock = threading.Lock()
+    picked: dict[str, str] = {}  # lote -> variação marcada como a que soou melhor
+
+    def arm_for(job) -> str:
+        """Forma de conversão da variação, no formato do modelo (ver learn.arm_of)."""
+        notes = not is_url(job.origin) and Path(job.origin).suffix.lower() in NOTE_EXTS
+        part = job.result.part if job.result is not None else None
+        return learn.arm_of(
+            "notes" if notes else "audio", job.stem, job.method, job.separator, part
+        )
+
+    def described(job) -> dict:
+        return {"job_id": job.id, "arm": arm_for(job), "metrics": learn.metrics(job.result)}
+
     app = FastAPI(title="coil-prep", docs_url=None, redoc_url=None)
 
     # telas do app Angular: todas abrem o mesmo index.html e o roteador do navegador escolhe.
@@ -473,7 +491,19 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         seps = tuple(dict.fromkeys(x.strip() for x in separators.split(",") if x.strip()))
         if not seps or any(x not in SEPARATOR_CHOICES for x in seps):
             raise HTTPException(422, f"separadores inválidos: {separators}")
-        batch = submit_batch(source, is_midi, wanted, chosen, seps, start, end)
+        prefix = ""
+        if chosen == ["auto"] and wanted == ["mix"] and not is_midi and not is_recording:
+            candidates = [
+                learn.arm_of("audio", st, m)
+                for st, m in (SMART_AUDIO if can_separate() else SMART_LITE)
+            ]
+            arm = learn.choose(
+                learn.model_for(data_dir), candidates, learn.arm_of("audio", "mix", "auto")
+            )
+            if arm is not None:  # as avaliações mostraram uma forma que agrada mais
+                stem, method = learn.split_arm(arm)
+                chosen, wanted, prefix = [method], [stem], "aprendido · "
+        batch = submit_batch(source, is_midi, wanted, chosen, seps, start, end, prefix)
         if is_recording:
             kind, title = "gravação", "Gravação de " + time.strftime("%d/%m às %H:%M")
         elif url.strip():
@@ -504,13 +534,52 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         title = display_title(original.name if original else first.source)
         if is_url(first.source) and not original:
             title = ""  # o título do vídeo só se sabe depois de baixar
+        model = learn.model_for(data_dir)
+        done = [j for j in made if j.status == "done" and j.result is not None]
+        learned = {}
+        if model is not None and model.ready and len(done) > 1:
+            learned = {
+                j.id: round(model.prob(arm_for(j), learn.metrics(j.result)), 3) for j in done
+            }
         return {
             "id": batch_id,
             "source": first.source,
             "title": title,
             "jobs": [j.to_dict() for j in made],
             "progress": jobs.batch_progress(batch_id),
+            "picked": picked.get(batch_id),
+            "learned": learned,  # chance de 👍 que o modelo dá a cada variação pronta
         }
+
+    @app.post("/api/batches/{batch_id}/best")
+    def batch_best(batch_id: str, body: BestIn):
+        """Marca a variação que soou melhor: ela "vence" cada uma das outras prontas do lote."""
+        made = jobs.batch_jobs(batch_id)
+        if not made:
+            raise HTTPException(404, "lote não encontrado")
+        done = [j for j in made if j.status == "done" and j.result is not None]
+        winner = next((j for j in done if j.id == body.job_id), None)
+        if winner is None:
+            raise HTTPException(422, "esta variação não está pronta neste lote")
+        if len(done) < 2:
+            raise HTTPException(
+                422, "é preciso ter pelo menos duas variações prontas para comparar"
+            )
+        with edit_lock:
+            if batch_id in picked:
+                raise HTTPException(409, "este lote já tem uma escolhida")
+            picked[batch_id] = winner.id
+        feedback.record(
+            data_dir,
+            {
+                "kind": "compare",
+                "batch": batch_id,
+                "source": winner.source,
+                "winner": described(winner),
+                "others": [described(j) for j in done if j is not winner],
+            },
+        )
+        return {"ok": True, "picked": winner.id, "compared": len(done) - 1}
 
     @app.post("/api/jobs/{job_id}/part")
     def redo_with_part(job_id: str, body: PartIn):
@@ -721,6 +790,11 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
                 "kind": "rating",
                 "job_id": job.id,
                 "source": job.source,
+                "batch": job.batch or None,
+                "arm": arm_for(job),
+                "method": job.method,
+                "separator": job.separator,
+                "metrics": learn.metrics(r),
                 "stem": r.stem,
                 "min_hz": r.min_hz,
                 "max_hz": r.max_hz,
@@ -743,11 +817,13 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         except ValueError:
             profile = None
         history = feedback.load(data_dir)
+        learned = learn.model_for(data_dir)
         return {
             "profile": profile,
             "coil_notes": [COIL_LOW, COIL_HIGH],  # notas do soundpad e da calibragem
             "suggestion": feedback.suggest_stem(history),
             "ratings": feedback.count_ratings(history),
+            "learning": {"labels": learned.labels if learned else 0, "needed": learn.MIN_LABELS},
             "peak_db": PEAK_DB,  # nível do teclado ao vivo = o da saída (referência Mario)
             "tags": list(feedback.TAGS),
         }
@@ -865,6 +941,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         seps: tuple = ("demucs",),
         start: float = 0.0,
         end: float | None = None,
+        prefix: str = "",
     ) -> dict:
         beats = not is_notes and not is_url(source) and beatgrid.has_grid(source)
         if "beatmap" in chosen and not beats:
@@ -880,7 +957,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
                 start,
                 end,
                 batch_id,
-                label,
+                prefix + label,
                 method=m,
                 separator=sep,
                 graded=SMART in chosen,

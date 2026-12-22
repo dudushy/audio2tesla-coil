@@ -57,8 +57,14 @@ export class VariationCard {
   readonly suggested = input(false);
   /** Maior nota do lote inteligente. */
   readonly best = input(false);
+  /** A que o app recomenda pelo que aprendeu com as avaliações. */
+  readonly recommended = input(false);
+  /** Marcada pela pessoa como a que soou melhor no lote. */
+  readonly chosen = input(false);
+  readonly canPick = input(false);
   readonly tags = input<string[]>([]);
   readonly rated = output<void>();
+  readonly pick = output<void>();
 
   protected readonly name = computed(() => this.job().variant || this.job().stem);
   protected readonly info = computed(() => {
