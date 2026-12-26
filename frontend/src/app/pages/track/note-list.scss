@@ -6,6 +6,11 @@
 
 input {
   min-width: calc(var(--shy-responsive-unit) * 42);
+
+  // A fonte maior das telas de toque (styles.scss) cortava o início das notas depois de 100 s.
+  @media (pointer: coarse) {
+    min-width: calc(var(--shy-responsive-unit) * 58);
+  }
 }
 
 .pitch {
