@@ -129,3 +129,11 @@ html:has(coil-root .tabs) {
     scroll-padding-bottom: calc(var(--shy-responsive-unit) * 40);
   }
 }
+
+// O Safari do iPhone dá zoom, e não desfaz, ao focar um campo com fonte menor que 16 px.
+// Com 9.2 unidades o campo passa de 16 px até no menor iPhone (320 de largura).
+@media (pointer: coarse) {
+  :root {
+    --shy-input-font-size: calc(var(--shy-responsive-unit) * 9.2);
+  }
+}
