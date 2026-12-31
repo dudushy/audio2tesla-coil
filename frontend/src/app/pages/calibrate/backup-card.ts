@@ -18,6 +18,7 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 export function restoreText(s: RestoreSummary): string {
   const parts = [
     s.feedback ? plural(s.feedback, 'avaliação nova', 'avaliações novas') : '',
+    s.feedback_notes ? plural(s.feedback_notes, 'nota editada', 'notas editadas') : '',
     s.history ? plural(s.history, 'música nova no histórico', 'músicas novas no histórico') : '',
     s.device === 'restored' ? 'a calibragem' : '',
   ].filter(Boolean);
@@ -42,11 +43,11 @@ type Busy = 'export' | 'restore' | null;
         Áudio e partes separadas ficam de fora: o app gera de novo.
       </p>
       <p class="muted small">
-        Restaurar junta o arquivo ao que já existe, sem apagar nada. Se este aparelho já tem calibragem, ela é
+        Restaurar junta o arquivo ao que já existe, sem apagar nada. Se o app já tem uma calibragem, ela é
         mantida.
       </p>
       <div class="shy-cluster">
-        <button shyButton type="button" variant="soft" [disabled]="busy() !== null" (click)="download()">
+        <button shyButton type="button" variant="soft" [attr.aria-disabled]="busy() !== null" (click)="download()">
           <shy-icon slot="start" name="download" />{{ busy() === 'export' ? 'Baixando...' : 'Baixar backup' }}
         </button>
         <button
@@ -54,7 +55,7 @@ type Busy = 'export' | 'restore' | null;
           type="button"
           variant="outline"
           intent="neutral"
-          [disabled]="busy() !== null"
+          [attr.aria-disabled]="busy() !== null"
           (click)="choose()"
         >
           <shy-icon slot="start" name="upload" />{{ busy() === 'restore' ? 'Restaurando...' : 'Restaurar backup' }}
@@ -70,7 +71,7 @@ type Busy = 'export' | 'restore' | null;
           (change)="restore($event)"
         />
       </div>
-      <p role="status" [class.error]="failed()">{{ message() }}</p>
+      <p role="status" [class.error]="failed()" [class.ok]="!failed() && message() !== ''">{{ message() }}</p>
     </div>
   `,
   styles: `
@@ -80,6 +81,10 @@ type Busy = 'export' | 'restore' | null;
 
     .error {
       color: var(--shy-color-danger-text);
+    }
+
+    .ok {
+      color: var(--shy-color-success-text);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -97,10 +102,13 @@ export class BackupCard {
   protected readonly failed = signal(false);
 
   protected choose(): void {
+    // aria-disabled mantém o foco no botão durante a espera; o clique é ignorado aqui
+    if (this.busy() !== null) return;
     this.file().nativeElement.click();
   }
 
   protected async download(): Promise<void> {
+    if (this.busy() !== null) return;
     this.start('export');
     try {
       await this.downloader.save('/api/backup', 'coil-prep-backup.json');

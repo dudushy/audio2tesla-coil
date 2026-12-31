@@ -69,7 +69,7 @@ def test_restore_merges_new_ratings_in_time_order(filled, tmp_path):
 @pytest.mark.parametrize(
     "content, message",
     [
-        (b"\xff\xfe", "JSON"),
+        (b"\xff\xfe", "não é um backup"),
         (b"[]", "não é um backup"),
         (b'{"format": "outro"}', "não é um backup"),
         (b'{"format": "coil-prep-backup", "version": 99}', "mais nova"),
@@ -121,7 +121,7 @@ def test_history_merge_keeps_downloaded_file_when_backup_entry_is_newer(filled):
         if e["source"] == url:
             e["local"] = str(local)
     history._write(filled, entries)
-    newer = {"id": "?", "kind": "link", "source": url, "title": "Novo", "used": 9e12}
+    newer = {"id": "?", "kind": "link", "source": url, "title": "Novo", "used": 9e10}
     assert history.merge(filled, [newer]) == 0
     (entry,) = [e for e in history.raw(filled) if e["source"] == url]
     assert entry["title"] == "Novo" and entry["local"] == str(local)
@@ -147,3 +147,59 @@ def static_dir(tmp_path):
     folder.mkdir()
     (folder / "index.html").write_text("<title>coil-prep</title>")
     return folder
+
+
+def backup_with(**parts) -> bytes:
+    return json.dumps({"format": "coil-prep-backup", "version": 1, **parts}).encode()
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        {"feedback": [{"rating": 1, "stem": ["x"]}]},
+        {"feedback": [{"kind": "rating", "rating": 1, "arm": "a", "metrics": {"grade": "abc"}}]},
+        {"feedback": [{"kind": "rating", "rating": 1, "arm": 1}]},
+        {"feedback": [{"kind": "rating", "rating": True, "arm": "a"}]},
+        {"feedback": [{"kind": "compare", "winner": {"arm": "a"}, "others": [{"arm": 2}]}]},
+        {"feedback": [{"kind": "rating", "rating": 1, "metrics": {"grade": 1e999}}]},
+        {"feedback_notes": {"j": {"x": "\ud800"}}},
+        {"device": {"min_hz": 100, "max_hz": 1e999}},
+        {"device": {"min_hz": 100, "max_hz": 150}},
+        {"device": {"min_hz": 100, "max_hz": 800, "notes": [1e999]}},
+        {"device": {"min_hz": 100, "max_hz": 800, "notes": [200]}},
+    ],
+)
+def test_entries_that_would_break_screens_are_rejected_before_writing(tmp_path, parts):
+    data = tmp_path / "data"
+    data.mkdir()
+    with pytest.raises(backup.BackupError):
+        backup.restore(data, backup_with(**parts))
+    assert list(data.iterdir()) == []
+
+
+def test_bad_history_numbers_are_neutralized_and_nothing_breaks(tmp_path, static_dir):
+    data = tmp_path / "data"
+    (data / "input").mkdir(parents=True)
+    raw = backup_with(
+        feedback=[{"ts": "2026-01-01T00:00:00", "kind": "rating", "rating": 1, "arm": "a"}],
+        history=[
+            {"kind": "link", "source": "https://example.com/a", "used": 10**400, "uses": 10**400},
+            {"kind": "link", "source": "https://example.com/b", "used": "x"},
+        ],
+    )
+    client = TestClient(create_app(data, static=static_dir))
+    assert client.post("/api/backup", files={"file": ("b.json", raw)}).status_code == 200
+    assert client.get("/api/history").status_code == 200
+    assert client.get("/api/state").status_code == 200
+    assert {e["used"] for e in history.raw(data)} == {0.0}
+
+
+def test_restore_keeps_unreadable_lines_and_line_separators(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / feedback.FILE).write_text('não é json\n{"ts": "1", "source": "a\u2028b"}\n')
+    raw = backup_with(feedback=[{"ts": "2", "kind": "rating", "rating": 1}])
+    assert backup.restore(data, raw)["feedback"] == 1
+    text = (data / feedback.FILE).read_text()
+    assert "não é json" in text and "a\u2028b" in text
+    assert len(feedback.load(data)) == 2

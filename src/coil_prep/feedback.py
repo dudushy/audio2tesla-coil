@@ -36,7 +36,20 @@ def merge(workdir: Path, entries: list[dict]) -> int:
     A ordem final segue o horário (`ts`); entradas idênticas contam uma vez só.
     """
     with _lock:
-        current = load(workdir)
+        path = workdir / FILE
+        current, unreadable = [], []
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").split("\n"):
+                if not line.strip():
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    entry = None
+                if isinstance(entry, dict):
+                    current.append(entry)
+                else:
+                    unreadable.append(line)  # fica como está: restaurar não apaga nada
         seen = {_key(e) for e in current}
         new = []
         for e in entries:
@@ -47,12 +60,10 @@ def merge(workdir: Path, entries: list[dict]) -> int:
         if not new:
             return 0
         merged = sorted([*current, *new], key=lambda e: str(e.get("ts", "")))
-        path = workdir / FILE
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(
-            "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in merged), encoding="utf-8"
-        )
+        lines = [*unreadable, *(json.dumps(e, ensure_ascii=False) for e in merged)]
+        tmp.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
         tmp.replace(path)  # troca atômica: um erro no meio não corrompe as avaliações
     return len(new)
 
@@ -62,7 +73,10 @@ def load(workdir: Path) -> list[dict]:
     if not path.exists():
         return []
     entries = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    # só "\n" separa as linhas: splitlines() também quebra em U+2028, que o json.dumps deixa no texto
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if not line.strip():
+            continue
         try:
             entries.append(json.loads(line))
         except json.JSONDecodeError:

@@ -12,6 +12,15 @@ describe('restoreText', () => {
     );
   });
 
+  it('conta as notas editadas, mesmo sem avaliação nova', () => {
+    expect(restoreText({ ...base, feedback_notes: 1 })).toBe(
+      'Backup restaurado: 1 nota editada. Total de avaliações: 4.',
+    );
+    expect(restoreText({ ...base, feedback: 1, feedback_notes: 2, history: 1 })).toBe(
+      'Backup restaurado: 1 avaliação nova, 2 notas editadas e 1 música nova no histórico. Total de avaliações: 4.',
+    );
+  });
+
   it('diz quando não havia nada novo e quando a calibragem foi mantida', () => {
     expect(restoreText({ ...base, device: 'kept' })).toBe(
       'Nada novo neste backup: tudo já estava aqui. A calibragem atual foi mantida. Total de avaliações: 4.',
