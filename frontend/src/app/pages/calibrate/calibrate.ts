@@ -21,6 +21,7 @@ import {
   ProgressComponent,
 } from '@shyland-dev/ui';
 import { Announcer } from '../../core/announcer';
+import { BackupCard, type RestoreSummary } from './backup-card';
 import { Api, messageOf } from '../../core/api';
 import { gainOf, noteName, pitchHz } from '../../core/music';
 import { RAMP, release, squareVoice, type Voice } from '../../core/square-voice';
@@ -40,6 +41,7 @@ type Answers = Record<number, boolean>;
   imports: [
     AccordionComponent,
     AccordionItemComponent,
+    BackupCard,
     ButtonComponent,
     CardComponent,
     CheckboxComponent,
@@ -283,6 +285,16 @@ export class Calibrate {
     } catch (e) {
       this.message.set(messageOf(e));
     }
+  }
+
+  /** O backup trouxe a calibragem de volta: mostra a faixa e as notas restauradas. */
+  protected async onRestored(summary: RestoreSummary): Promise<void> {
+    if (summary.device !== 'restored') return;
+    const state = await this.api.state();
+    if (!state?.profile) return;
+    this.showProfile(state.profile);
+    const notes = state.profile.notes;
+    if (notes) this.fillAnswers((p) => notes.includes(p));
   }
 
   protected async saveManual(): Promise<void> {

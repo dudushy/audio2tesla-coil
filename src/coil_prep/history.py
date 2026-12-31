@@ -118,6 +118,71 @@ def source_of(data_dir: Path, entry: str) -> tuple[dict, str]:
     raise ValueError("o arquivo desta música não está mais no servidor; envie ou baixe de novo")
 
 
+def raw(data_dir: Path) -> list[dict]:
+    """Entradas como estão no arquivo (para o backup)."""
+    with _lock:
+        return _read(data_dir)
+
+
+def _inside(path: str, folder: Path) -> bool:
+    try:
+        return Path(path).resolve().is_relative_to(folder.resolve())
+    except (OSError, ValueError):
+        return False
+
+
+def _clean(data_dir: Path, e: dict) -> dict | None:
+    """Entrada de um backup, só se for segura: arquivo local só dentro de data/input.
+
+    Sem isso, um backup editado faria o app ler qualquer arquivo do servidor ao gerar de novo.
+    """
+    kind, source = e.get("kind"), e.get("source")
+    if kind not in KINDS or not isinstance(source, str) or not source:
+        return None
+    inputs = data_dir / "input"
+    if kind == "link":
+        if not re.match(r"https?://", source):
+            return None
+    elif not _inside(source, inputs):
+        return None
+    out = {
+        "id": entry_id(source),  # refeito: o id sempre vem da fonte
+        "kind": kind,
+        "source": source,
+        "title": str(e.get("title") or "música")[:300],
+        "origin": str(e.get("origin") or "")[:300],
+        "used": float(e["used"]) if isinstance(e.get("used"), int | float) else 0.0,
+        "uses": int(e["uses"]) if isinstance(e.get("uses"), int) and e["uses"] > 0 else 1,
+    }
+    local = e.get("local")
+    if isinstance(local, str) and local and _inside(local, inputs):
+        out["local"] = local
+    return out
+
+
+def merge(data_dir: Path, entries: list[dict]) -> int:
+    """Junta entradas de um backup: mesmo id fica a usada por último. Devolve quantas são novas."""
+    cleaned = [c for e in entries if (c := _clean(data_dir, e)) is not None]
+    with _lock:
+        current = _read(data_dir)
+        by_id = {e["id"]: e for e in current}
+        added = 0
+        for e in cleaned:
+            old = by_id.get(e["id"])
+            if old is None:
+                added += 1
+                by_id[e["id"]] = e
+            elif e["used"] > float(old.get("used", 0)):
+                if "local" not in e and old.get("local"):  # o WAV já baixado continua valendo
+                    e = {**e, "local": old["local"]}
+                by_id[e["id"]] = e
+        if not cleaned:
+            return 0
+        merged = sorted(by_id.values(), key=lambda e: -float(e.get("used", 0)))[:MAX_ENTRIES]
+        _write(data_dir, merged)
+    return added
+
+
 def remove(data_dir: Path, entry: str) -> bool:
     """Tira a entrada do histórico (o arquivo em data/input fica: outros lotes podem usá-lo)."""
     with _lock:
