@@ -252,7 +252,10 @@
       @if (learning(); as l) {
         @if (l.labels < l.needed && anyDone()) {
           <div class="learning shy-stack" role="group" aria-labelledby="h-learning">
-            <h3 id="h-learning" class="shy-h5">Ensine o app a escolher</h3>
+            <div class="learning-head">
+              <h3 id="h-learning" class="shy-h5">Ensine o app a escolher</h3>
+              <span class="count" aria-hidden="true">{{ l.labels }} de {{ l.needed }}</span>
+            </div>
             <p>
               Ouça as variações na bobina e diga como cada uma soou. Com {{ l.needed }} avaliações o app passa a
               recomendar a melhor forma para as próximas músicas.

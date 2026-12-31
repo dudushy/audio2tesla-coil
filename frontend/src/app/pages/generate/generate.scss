@@ -142,3 +142,16 @@ legend {
   border-bottom-left-radius: var(--shy-radius-lg);
   background-color: var(--shy-color-primary-soft);
 }
+
+.learning-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: calc(var(--shy-responsive-unit) * 4);
+}
+
+.count {
+  color: var(--shy-color-primary-text);
+  font-weight: var(--shy-weight-semibold);
+}
