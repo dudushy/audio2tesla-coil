@@ -24,6 +24,7 @@ CERT_DAYS = 825
 RENEW_BEFORE = 30 * 24 * 3600  # s
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 FIRST_BYTE_TIMEOUT = 30.0
+NEWLINE_TIMEOUT = 2.0  # s de espera pelo pedido depois de uma linha vazia
 MAX_LEADING_NEWLINES = 16  # mais que isso antes do pedido: a conexão é fechada sem resposta
 
 
@@ -125,11 +126,12 @@ def front(plain_port: int, tls_port: int):
             first = await asyncio.wait_for(reader.read(1), FIRST_BYTE_TIMEOUT)
             # Linhas vazias antes do pedido não contam (RFC 9112, 2.2). Um monitor de porta que só
             # manda "\n" e fecha (`echo | nc`) era repassado ao uvicorn, que respondia 400 e
-            # registrava "Invalid HTTP request received." a cada checagem.
+            # registrava "Invalid HTTP request received." a cada checagem. O netcat do Raspberry Pi
+            # OS mantém a escrita aberta depois do "\n": o prazo curto fecha logo, como o 400 fazia.
             for _ in range(MAX_LEADING_NEWLINES):
                 if first not in (b"\r", b"\n"):
                     break
-                first = await asyncio.wait_for(reader.read(1), FIRST_BYTE_TIMEOUT)
+                first = await asyncio.wait_for(reader.read(1), NEWLINE_TIMEOUT)
             if not first or first in (b"\r", b"\n"):
                 return
             port = tls_port if first == TLS_HANDSHAKE else plain_port

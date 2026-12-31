@@ -104,6 +104,12 @@ def test_same_port_serves_http_and_https_and_redirects_lan_pages(tmp_path):
                 s.sendall(ping)
                 s.shutdown(socket.SHUT_WR)
                 assert s.recv(100) == b""  # fechada sem resposta
+        # netcat que não fecha a escrita depois do "\n": o servidor fecha logo, sem esperar 30 s
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(b"\n")
+            began = time.monotonic()
+            assert s.recv(100) == b""
+            assert time.monotonic() - began < 4
         # linha vazia antes de um pedido de verdade continua valendo
         with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
             s.sendall(
