@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import socket
 import ssl
@@ -56,9 +57,17 @@ def test_same_port_serves_http_and_https_and_redirects_lan_pages(tmp_path):
         "COIL_HOST": "127.0.0.1",
         "COIL_PORT": str(port),
         "COIL_WARM": "0",  # sem ir aos sites de música no teste
-        "PATH": str(__import__("os").environ["PATH"]),
+        "PATH": str(os.environ["PATH"]),
+        # o servidor sobe em outro processo: sem isso ele importa o pacote instalado, não este
+        **{k: os.environ[k] for k in ("PYTHONPATH",) if k in os.environ},
     }
-    proc = subprocess.Popen([sys.executable, "-m", "coil_prep.web.serve"], env=env)
+    log = tmp_path / "serve.log"
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "coil_prep.web.serve"],
+        env=env,
+        stdout=log.open("wb"),
+        stderr=subprocess.STDOUT,
+    )
     ctx = ssl.create_default_context()
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ctx))
@@ -89,6 +98,22 @@ def test_same_port_serves_http_and_https_and_redirects_lan_pages(tmp_path):
         assert status == 307 and headers["location"] == f"https://{lan}/soundpad?x=1"
         assert get("https", "/soundpad", host=lan)[0] in served
         assert get("http", "/api/state", host=lan, accept="*/*")[0] == 200
+        # monitor de porta (`echo | nc`): só "\n" e fecha, sem aviso no log
+        for ping in (b"\n", b"\r\n", b""):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+                s.sendall(ping)
+                s.shutdown(socket.SHUT_WR)
+                assert s.recv(100) == b""  # fechada sem resposta
+        # linha vazia antes de um pedido de verdade continua valendo
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(
+                b"\r\nGET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            )
+            reply = b""
+            while chunk := s.recv(65536):
+                reply += chunk
+            assert reply.startswith(b"HTTP/1.1 200")
     finally:
         proc.terminate()
         assert proc.wait(timeout=15) is not None
+    assert b"Invalid HTTP request" not in log.read_bytes()
