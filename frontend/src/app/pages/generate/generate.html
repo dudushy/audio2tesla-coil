@@ -249,6 +249,24 @@
       @if (overall(); as o) {
         <coil-progress-line class="overall" [message]="overallText()" [progress]="o" label="Andamento do lote" />
       }
+      @if (learning(); as l) {
+        @if (l.labels < l.needed && anyDone()) {
+          <div class="learning shy-stack" role="group" aria-labelledby="h-learning">
+            <h3 id="h-learning" class="shy-h5">Ensine o app a escolher</h3>
+            <p>
+              Ouça as variações na bobina e diga como cada uma soou. Com {{ l.needed }} avaliações o app passa a
+              recomendar a melhor forma para as próximas músicas.
+            </p>
+            <shy-progress
+              label="Avaliações para o app aprender"
+              [value]="l.labels"
+              [max]="l.needed"
+              [attr.aria-valuetext]="l.labels + ' de ' + l.needed"
+            />
+            <p class="muted small">{{ learningText() }}</p>
+          </div>
+        }
+      }
       <div class="shy-grid cards">
         @for (job of jobs(); track job.id) {
           <coil-variation-card
@@ -266,7 +284,10 @@
       </div>
       <p class="muted small">
         Ouça cada uma, marque a que soou melhor e abra-a no editor. Cada avaliação ensina o app a escolher
-        melhor nas próximas músicas. {{ learningText() }}
+        melhor nas próximas músicas.
+        @if (learnedEnough()) {
+          {{ learningText() }}
+        }
       </p>
       @if (bestId()) {
         <p class="muted small">

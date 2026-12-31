@@ -23,6 +23,7 @@ import {
   FormFieldComponent,
   IconComponent,
   InputComponent,
+  ProgressComponent,
   RadioComponent,
   RadioGroupComponent,
   TabComponent,
@@ -49,6 +50,7 @@ import { bitmidiFetch } from '../../shared/bitmidi';
 import { CatalogSearch } from '../../shared/catalog-search';
 import { ProgressLine } from '../../shared/progress-line';
 import { Status, type StatusMessage } from '../../shared/status';
+import { learningText } from './learning';
 import { METHOD_OPTIONS, PRESET_OPTIONS, SEPARATOR_OPTIONS, STEM_OPTIONS } from './options';
 import { VariationCard } from './variation-card';
 
@@ -71,6 +73,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     FormsModule,
     IconComponent,
     InputComponent,
+    ProgressComponent,
     ProgressLine,
     RadioComponent,
     RadioGroupComponent,
@@ -158,13 +161,15 @@ export class Generate {
   });
   /** Dá para marcar a que soou melhor: duas ou mais prontas e nenhuma marcada ainda. */
   protected readonly canPick = computed(() => !this.picked() && this.by('done') > 1);
-  protected readonly learningText = computed(() => {
-    const l = this.state()?.learning;
-    if (!l) return '';
-    if (l.labels >= l.needed) return `O app já aprendeu com ${l.labels} avaliações e recomenda uma das variações.`;
-    const left = l.needed - l.labels;
-    return `Faltam ${left} ${left === 1 ? 'avaliação' : 'avaliações'} para o app começar a recomendar.`;
+  /** Avaliações que o modelo já usa e quantas ele pede (só quando o servidor informa). */
+  protected readonly learning = computed(() => this.state()?.learning ?? null);
+  protected readonly learnedEnough = computed(() => {
+    const l = this.learning();
+    return !!l && l.labels >= l.needed;
   });
+  protected readonly learningText = computed(() => learningText(this.learning()));
+  /** Alguma variação pronta: já dá para ouvir e avaliar. */
+  protected readonly anyDone = computed(() => this.by('done') > 0);
   /** Lote inteligente: a variação pronta com a maior nota (só com duas ou mais para comparar). */
   protected readonly bestId = computed(() => {
     const graded = this.jobs().filter((j) => j.status === 'done' && j.result?.grade != null);

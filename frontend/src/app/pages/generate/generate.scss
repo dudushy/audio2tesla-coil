@@ -116,3 +116,29 @@ legend {
   --shy-grid-min: calc(var(--shy-responsive-unit) * 120);
   --shy-grid-gap: calc(var(--shy-responsive-unit) * 6);
 }
+
+// Pedido de avaliações enquanto o app ainda não aprendeu: destaca sem esconder as variações.
+.learning {
+  --shy-stack-gap: calc(var(--shy-responsive-unit) * 3);
+  padding-top: calc(var(--shy-responsive-unit) * 6);
+  padding-right: calc(var(--shy-responsive-unit) * 6);
+  padding-bottom: calc(var(--shy-responsive-unit) * 6);
+  padding-left: calc(var(--shy-responsive-unit) * 6);
+  border-top-width: calc(var(--shy-responsive-unit) * 0.5);
+  border-right-width: calc(var(--shy-responsive-unit) * 0.5);
+  border-bottom-width: calc(var(--shy-responsive-unit) * 0.5);
+  border-left-width: calc(var(--shy-responsive-unit) * 0.5);
+  border-top-style: solid;
+  border-right-style: solid;
+  border-bottom-style: solid;
+  border-left-style: solid;
+  border-top-color: var(--shy-color-primary);
+  border-right-color: var(--shy-color-primary);
+  border-bottom-color: var(--shy-color-primary);
+  border-left-color: var(--shy-color-primary);
+  border-top-left-radius: var(--shy-radius-lg);
+  border-top-right-radius: var(--shy-radius-lg);
+  border-bottom-right-radius: var(--shy-radius-lg);
+  border-bottom-left-radius: var(--shy-radius-lg);
+  background-color: var(--shy-color-primary-soft);
+}
