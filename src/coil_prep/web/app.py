@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .. import (
+    backup,
     beatgrid,
     beatsaver,
     bitmidi,
@@ -1173,6 +1174,28 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             history.resolve_link(data_dir, job.origin, job.result.original)
 
     jobs.on_done.append(remember_link)
+
+    @app.get("/api/backup")
+    def backup_export():
+        """Avaliações, histórico e calibragem num JSON só (o /data não tem backup)."""
+        body = json.dumps(backup.export(data_dir), ensure_ascii=False).encode("utf-8")
+        if len(body) > backup.MAX_BYTES:  # um backup que não daria para restaurar não serve
+            raise HTTPException(507, "dados grandes demais para um arquivo de backup")
+        name = f"coil-prep-backup-{time.strftime('%Y-%m-%d')}.json"
+        return Response(
+            body,
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
+
+    @app.post("/api/backup")
+    async def backup_restore(file: UploadFile = File(...)):  # noqa: B008
+        """Junta um backup aos dados atuais, sem apagar nada (ver backup.py)."""
+        raw = await file.read(backup.MAX_BYTES + 1)
+        try:
+            return await run_in_threadpool(backup.restore, data_dir, raw)
+        except backup.BackupError as e:
+            raise HTTPException(422, str(e)) from None
 
     @app.get("/api/history")
     def history_list():

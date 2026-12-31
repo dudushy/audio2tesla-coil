@@ -1,6 +1,7 @@
 """Histórico de avaliações de ouvido (feedback.jsonl, fora do git) para sugerir o melhor stem."""
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -16,10 +17,55 @@ TAGS = (
 )
 
 
+_lock = threading.Lock()  # gravar e restaurar o backup não podem se cruzar
+
+
 def record(workdir: Path, entry: dict) -> None:
     entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **entry}
-    with (workdir / FILE).open("a", encoding="utf-8") as f:
+    with _lock, (workdir / FILE).open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def _key(entry: dict) -> str:
+    return json.dumps(entry, ensure_ascii=False, sort_keys=True)
+
+
+def merge(workdir: Path, entries: list[dict]) -> int:
+    """Acrescenta as entradas que ainda não existem (de um backup). Devolve quantas entraram.
+
+    A ordem final segue o horário (`ts`); entradas idênticas contam uma vez só.
+    """
+    with _lock:
+        path = workdir / FILE
+        current, unreadable = [], []
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").split("\n"):
+                if not line.strip():
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    entry = None
+                if isinstance(entry, dict):
+                    current.append(entry)
+                else:
+                    unreadable.append(line)  # fica como está: restaurar não apaga nada
+        seen = {_key(e) for e in current}
+        new = []
+        for e in entries:
+            k = _key(e)
+            if k not in seen:
+                seen.add(k)
+                new.append(e)
+        if not new:
+            return 0
+        merged = sorted([*current, *new], key=lambda e: str(e.get("ts", "")))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        lines = [*unreadable, *(json.dumps(e, ensure_ascii=False) for e in merged)]
+        tmp.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+        tmp.replace(path)  # troca atômica: um erro no meio não corrompe as avaliações
+    return len(new)
 
 
 def load(workdir: Path) -> list[dict]:
@@ -27,7 +73,10 @@ def load(workdir: Path) -> list[dict]:
     if not path.exists():
         return []
     entries = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    # só "\n" separa as linhas: splitlines() também quebra em U+2028, que o json.dumps deixa no texto
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if not line.strip():
+            continue
         try:
             entries.append(json.loads(line))
         except json.JSONDecodeError:

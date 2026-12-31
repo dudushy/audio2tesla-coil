@@ -131,6 +131,11 @@
           <p role="status">{{ manualMessage() }}</p>
         </form>
       </shy-accordion-item>
+      <shy-accordion-item label="Backup dos seus dados" [level]="2">
+        <div class="block">
+          <coil-backup-card (restored)="onRestored($event)" />
+        </div>
+      </shy-accordion-item>
     </shy-accordion>
   </shy-card>
 </div>
