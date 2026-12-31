@@ -160,7 +160,7 @@ def test_join_chunks_rebuilds_the_signal(tmp_path):
         p = tmp_path / f"p{i}.wav"
         write_wav(p, full[a:b] / 32767)
         pieces.append(p)
-    sep.join_chunks(pieces, tmp_path / "joined.wav", 50)
+    sep.join_chunks(pieces, tmp_path / "joined.wav", 50, tmp_path / "scratch.f32")
     joined = read_pcm(tmp_path / "joined.wav")
     assert joined.shape == full.shape
     assert np.abs(joined.astype(int) - full.astype(int)).max() <= 1  # só arredondamento
@@ -192,6 +192,7 @@ def test_long_song_is_separated_in_chunks(tmp_path, monkeypatch):
     stem = sep.separate(src, "vocals", tmp_path / "out")
     assert stem == tmp_path / "out" / "htdemucs" / "longa" / "vocals.wav"
     assert len(calls) == 4  # 3,2 s em pedaços de 1 s com 0,1 s de sobreposição
+    assert all("--float32" in c and c[c.index("--clip-mode") + 1] == "none" for c in calls)
     assert np.abs(read_pcm(stem).astype(int) - read_pcm(src).astype(int)).max() <= 1
     assert (stem.parent / "no_vocals.wav").exists()
     assert not any(p.name.startswith("_chunks") for p in (tmp_path / "out" / "htdemucs").iterdir())
@@ -213,4 +214,93 @@ def test_short_song_goes_to_demucs_whole(tmp_path, monkeypatch):
     monkeypatch.setattr(sep, "_popen", fake_popen(make))
     monkeypatch.setattr(sep.importlib.util, "find_spec", lambda name: object())
     sep.separate(src, "vocals", tmp_path / "out")
-    assert len(calls) == 1 and calls[0][-1] == str(src)
+    assert len(calls) == 1 and calls[0][-1] == str(src) and "--float32" not in calls[0]
+
+
+def write_float_wav(path, samples):
+    """WAV float de 32 bits, como o Demucs grava com --float32 (o `wave` não escreve float)."""
+    import struct
+
+    import numpy as np
+
+    data = np.asarray(samples, dtype="<f4").tobytes()
+    channels = samples.shape[1]
+    fmt = struct.pack("<HHIIHH", 3, channels, 44100, 44100 * 4 * channels, 4 * channels, 32)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt
+    body += b"data" + struct.pack("<I", len(data)) + data
+    path.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+
+
+def test_join_applies_one_gain_for_the_whole_song(tmp_path):
+    """Pedaço com pico acima de 1: o ganho contra clipping vale para a música toda, sem degrau."""
+    import numpy as np
+
+    full = np.full((1000, 2), 0.5, dtype=np.float32)
+    full[500:520] = 1.3  # pico só no meio (num pedaço)
+    pieces = []
+    for i, (a, b) in enumerate(sep.chunk_spans(len(full), 300, 50)):
+        p = tmp_path / f"p{i}.wav"
+        write_float_wav(p, full[a:b])
+        pieces.append(p)
+    sep.join_chunks(pieces, tmp_path / "joined.wav", 50, tmp_path / "scratch.f32")
+    joined = read_pcm(tmp_path / "joined.wav") / 2**15
+    gain = 1 / (1.01 * 1.3)
+    assert np.allclose(joined[:500], 0.5 * gain, atol=1e-4)  # o começo também baixou
+    assert np.allclose(joined[900:], 0.5 * gain, atol=1e-4)
+    assert joined.max() < 1
+    assert not (tmp_path / "scratch.f32").exists()
+
+
+def test_read_audio_reads_float_and_pcm(tmp_path):
+    import numpy as np
+
+    x = np.array([[0.25, -0.5], [1.5, 0.0]], dtype=np.float32)
+    write_float_wav(tmp_path / "f.wav", x)
+    assert np.array_equal(sep.read_audio(tmp_path / "f.wav"), x)
+    write_wav(tmp_path / "i.wav", np.array([[0.5, -0.5]]))
+    assert np.allclose(sep.read_audio(tmp_path / "i.wav"), [[0.5, -0.5]], atol=1e-4)
+
+
+def test_mono_long_song_keeps_its_level(tmp_path, monkeypatch):
+    """O ffmpeg não pode passar o mono para estéreo (baixaria 3 dB): o Demucs duplica sem perda."""
+    import shutil
+
+    import numpy as np
+
+    monkeypatch.setattr(sep, "CHUNK_SECONDS", 1.0)
+    monkeypatch.setattr(sep, "OVERLAP_SECONDS", 0.1)
+    monkeypatch.setattr(sep, "CHUNK_TRIGGER", 1.5)
+    src = tmp_path / "mono.wav"
+    write_wav(src, sine(220, 2.5, 0.5))
+
+    def make(cmd):
+        chunk = sep.Path(cmd[-1])
+        out = sep.Path(cmd[cmd.index("-o") + 1]) / "htdemucs" / chunk.stem
+        out.mkdir(parents=True)
+        shutil.copy(chunk, out / "vocals.wav")
+
+    monkeypatch.setattr(sep, "_popen", fake_popen(make))
+    monkeypatch.setattr(sep.importlib.util, "find_spec", lambda name: object())
+    stem = sep.separate(src, "vocals", tmp_path / "out")
+    assert np.abs(read_pcm(stem)).max() / 32768 == pytest.approx(0.5, abs=0.01)
+
+
+def test_stale_chunk_folders_are_swept(tmp_path, monkeypatch):
+    import os
+
+    old = tmp_path / "out" / "htdemucs" / "_chunks-velho"
+    (old / "htdemucs" / "part000").mkdir(parents=True)
+    os.utime(old, (0, 0))
+    src = tmp_path / "curta.wav"
+    write_wav(src, sine(220, 1.0))
+
+    def make(cmd):
+        out = sep.stem_path(src, "vocals", tmp_path / "out")
+        out.parent.mkdir(parents=True)
+        out.write_bytes(b"x")
+
+    monkeypatch.setattr(sep, "_popen", fake_popen(make))
+    monkeypatch.setattr(sep.importlib.util, "find_spec", lambda name: object())
+    sep.separate(src, "vocals", tmp_path / "out")
+    assert not old.exists()
+    assert [p.name for p in (tmp_path / "out" / "htdemucs").iterdir()] == ["curta"]
