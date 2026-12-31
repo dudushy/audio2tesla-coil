@@ -15,11 +15,16 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
+
 from .downloads import fetch
-from .ffmpeg import run_ffmpeg
+from .ffmpeg import FfmpegError, run_ffmpeg
 
 STEMS = ("vocals", "other", "bass", "drums", "piano", "guitar")
 SEPARATOR_CHOICES = ("demucs", "demucs_hq", "roformer")
@@ -39,6 +44,7 @@ ROFORMER_URL = (
 )
 DEFAULT_STEM = "other"  # melhor na Blue (melodia em sintes); em música cantada teste --stem vocals
 DEFAULT_DIR = Path("separated")  # já está no .gitignore
+_popen = subprocess.Popen  # trocado nos testes sem afetar o ffmpeg (que também usa subprocess)
 
 
 def can_separate() -> bool:
@@ -119,23 +125,219 @@ def _demucs(
             "(no Docker: rebuild com WITH_SEPARATE=1)\n"
             "(baixa o PyTorch, vários GB; o modelo é baixado na primeira execução)"
         )
+    folder = out_dir / model
+    folder.mkdir(parents=True, exist_ok=True)
+    _sweep(folder)
+    # pasta única por execução: duas gerações da mesma música não pisam uma na outra
+    work = Path(tempfile.mkdtemp(prefix=WORK_PREFIX, dir=folder))
+    try:
+        pcm = _to_pcm(src, work)
+        if pcm is not None and _frames(pcm) > CHUNK_TRIGGER * SR:
+            _demucs_chunked(pcm, stem, model, target.parent, work, on_progress)
+        else:  # música curta: o Demucs lê o arquivo original, inteiro
+            shutil.rmtree(work, ignore_errors=True)
+            bars = BarReader(MODEL_COUNT.get(model, 1), on_progress)
+            _run_demucs(src, stem, out_dir, model, bars)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if not target.exists():
+        raise RuntimeError(f"Demucs falhou ao separar {src}: a parte pedida não foi gravada")
+    return target
+
+
+def _run_demucs(
+    src: Path, stem: str | None, out_dir: Path, model: str, bars: "BarReader", *extra: str
+) -> None:
     cmd = [
-        sys.executable, "-m", "demucs", "-d", "cpu", "-n", model,
+        sys.executable, "-m", "demucs", "-d", "cpu", "-n", model, *extra,
         *(["--two-stems", stem] if stem else []), "-o", str(out_dir), str(src),
     ]  # fmt: skip
     # saída capturada: o TUI ocupa o terminal, então o Demucs não pode escrever nele
-    proc = subprocess.Popen(
+    proc = _popen(
         cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace"
     )
-    bars = BarReader(MODEL_COUNT.get(model, 1), on_progress)
     assert proc.stderr is not None
     for chunk in iter(lambda: proc.stderr.read(256), ""):
         bars.feed(chunk)
     code = proc.wait()
-    if code != 0 or not target.exists():
+    if code != 0:
         tail = bars.text().strip().splitlines()[-5:]
         raise RuntimeError(f"Demucs falhou ao separar {src}:\n" + "\n".join(tail))
-    return target
+
+
+# Música longa em pedaços: o Demucs guarda a música inteira e as partes na memória, e o pico
+# cresce ~0,3 GB por minuto (medido: 1,8 GB com 4 min, 3,6 GB com 10 min). Em pedaços de 2 min
+# com 5 s de sobreposição (emendados com crossfade), o pico fica no de uma música de 2 min.
+SR = 44100  # taxa dos modelos do Demucs
+CHUNK_SECONDS = 120.0
+OVERLAP_SECONDS = 5.0
+CHUNK_TRIGGER = 150.0  # até aqui a música vai inteira (sem emendas)
+WORK_PREFIX = "_chunks-"
+STALE_SECONDS = 6 * 3600  # pasta de pedaços mais velha que isso é sobra de um processo morto
+# os pedaços saem em float e sem limitar o pico: o ajuste contra clipping (o mesmo do Demucs,
+# `--clip-mode rescale`) é feito uma vez na música emendada, e o volume não muda entre pedaços
+FLOAT_ARGS = ("--float32", "--clip-mode", "none")
+
+
+def _sweep(folder: Path) -> None:
+    """Apaga pastas de pedaços largadas por um processo que morreu (ex.: sem memória)."""
+    now = time.time()
+    for old in folder.glob(WORK_PREFIX + "*"):
+        try:
+            if now - old.stat().st_mtime > STALE_SECONDS:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def _to_pcm(src: Path, work: Path) -> Path | None:
+    """WAV 16 bits a 44,1 kHz, para cortar por amostra. None se o ffmpeg não lê.
+
+    Mantém os canais da origem: o Demucs duplica o mono (sem perder volume) e usa os 2 primeiros
+    de um 5.1, como faz com a música curta.
+    """
+    dst = work / "full.wav"
+    try:
+        run_ffmpeg(["-y", "-i", str(src), "-vn", "-ar", str(SR), "-c:a", "pcm_s16le", str(dst)])
+    except FfmpegError as e:
+        # o Demucs tenta o arquivo original; se for falta de disco, ele vai inteiro para a memória
+        print(
+            f"Demucs: não consegui converter {src.name} para cortar em pedaços: {e}",
+            file=sys.stderr,
+        )
+        return None
+    return dst
+
+
+def _frames(path: Path) -> int:
+    with wave.open(str(path)) as w:
+        return w.getnframes()
+
+
+def chunk_spans(frames: int, size: int, overlap: int) -> list[tuple[int, int]]:
+    """(início, fim) em amostras de cada pedaço; cada um sobrepõe o anterior em `overlap`.
+
+    O último pedaço nunca é menor que a sobreposição (senão a emenda não cabe nele).
+    """
+    spans, start, step = [], 0, size - overlap
+    while True:
+        end = min(start + size, frames)
+        spans.append((start, end))
+        if end >= frames:
+            return spans
+        start += step
+        if frames - start < 2 * overlap:  # sobra pequena: estica o pedaço atual até o fim
+            spans[-1] = (spans[-1][0], frames)
+            return spans
+
+
+def _demucs_chunked(
+    pcm: Path,
+    stem: str | None,
+    model: str,
+    dest: Path,
+    work: Path,
+    on_progress: OnProgress | None,
+) -> None:
+    spans = chunk_spans(_frames(pcm), int(CHUNK_SECONDS * SR), int(OVERLAP_SECONDS * SR))
+    models = MODEL_COUNT.get(model, 1)
+    names = []
+    with wave.open(str(pcm)) as w:
+        params = w.getparams()
+        for i, (a, b) in enumerate(spans):
+            name = f"part{i:03d}"
+            w.setpos(a)
+            with wave.open(str(work / f"{name}.wav"), "wb") as out:
+                out.setparams(params)
+                out.writeframes(w.readframes(b - a))
+            names.append(name)
+    pcm.unlink()
+    for i, name in enumerate(names):
+        share = (lambda f, i=i: on_progress((i + f) / len(names))) if on_progress else None
+        bars = BarReader(models, share)
+        _run_demucs(work / f"{name}.wav", stem, work, model, bars, *FLOAT_ARGS)
+        (work / f"{name}.wav").unlink()  # o disco também não dobra
+    first = work / model / names[0]
+    dest.mkdir(parents=True, exist_ok=True)
+    overlap = int(OVERLAP_SECONDS * SR)
+    for part in sorted(first.glob("*.wav")):
+        pieces = [work / model / n / part.name for n in names]
+        partial = dest / f"{part.stem}.{work.name}.part.wav"  # nome único: não cruza com outro
+        try:
+            join_chunks(pieces, partial, overlap, work / f"{part.stem}.f32")
+            partial.replace(dest / part.name)
+        finally:
+            partial.unlink(missing_ok=True)
+
+
+def read_audio(path: Path) -> np.ndarray:
+    """WAV PCM de 16 bits ou float de 32 bits -> float32 (amostras x canais), escala -1..1.
+
+    O `wave` não lê WAV float, que é como o Demucs grava os pedaços (`--float32`).
+    """
+    raw = path.read_bytes()
+    if raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        raise ValueError(f"não é WAV: {path}")
+    pos, fmt, data = 12, None, None
+    while pos + 8 <= len(raw):
+        tag, size = raw[pos : pos + 4], int.from_bytes(raw[pos + 4 : pos + 8], "little")
+        body = raw[pos + 8 : pos + 8 + size]
+        if tag == b"fmt ":
+            fmt = body
+        elif tag == b"data":
+            data = body
+        pos += 8 + size + (size & 1)
+    if fmt is None or data is None:
+        raise ValueError(f"WAV incompleto: {path}")
+    kind = int.from_bytes(fmt[0:2], "little")
+    channels = int.from_bytes(fmt[2:4], "little")
+    bits = int.from_bytes(fmt[14:16], "little")
+    if kind == 0xFFFE:  # WAVE_FORMAT_EXTENSIBLE: o formato real vem no GUID
+        kind = int.from_bytes(fmt[24:26], "little")
+    if kind == 3 and bits == 32:
+        samples = np.frombuffer(data, dtype="<f4")
+    elif kind == 1 and bits == 16:
+        samples = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768
+    else:
+        raise ValueError(f"WAV de formato não suportado ({kind}, {bits} bits): {path}")
+    usable = len(samples) - len(samples) % channels
+    return samples[:usable].reshape(-1, channels).astype(np.float32, copy=False)
+
+
+def join_chunks(pieces: list[Path], dst: Path, overlap: int, scratch: Path) -> None:
+    """Emenda WAVs que se sobrepõem em `overlap` amostras, com crossfade linear, em WAV 16 bits.
+
+    Duas passadas, um pedaço por vez (a memória não depende da duração): a 1ª emenda em float no
+    arquivo `scratch` e acha o pico; a 2ª aplica um único ganho contra clipping, a mesma regra do
+    `--clip-mode rescale` do Demucs, e converte para 16 bits como ele (2**15, sem arredondar).
+    """
+    tail, peak, channels = None, 0.0, 0
+    with scratch.open("wb") as raw:
+        for k, piece in enumerate(pieces):
+            data = read_audio(piece).copy()
+            channels = data.shape[1]
+            if tail is not None:
+                n = min(len(tail), len(data))
+                fade = np.linspace(0.0, 1.0, n, dtype=np.float32)[:, None]
+                data[:n] = tail[:n] * (1 - fade) + data[:n] * fade
+            last = k == len(pieces) - 1
+            keep = len(data) if last else max(len(data) - overlap, 0)
+            if keep:
+                peak = max(peak, float(np.abs(data[:keep]).max()))
+            raw.write(data[:keep].astype("<f4").tobytes())
+            tail = None if last else data[keep:]
+    gain = 1.0 / max(1.01 * peak, 1.0)
+    joined = np.memmap(scratch, dtype="<f4", mode="r").reshape(-1, channels)
+    block = SR * 10
+    with wave.open(str(dst), "wb") as out:
+        out.setnchannels(channels)
+        out.setsampwidth(2)
+        out.setframerate(SR)
+        for a in range(0, len(joined), block):
+            chunk = np.asarray(joined[a : a + block]) * (gain * 2**15)
+            out.writeframes(np.clip(chunk, -(2**15), 2**15 - 1).astype("<i2").tobytes())
+    del joined
+    scratch.unlink(missing_ok=True)
 
 
 class BarReader:
