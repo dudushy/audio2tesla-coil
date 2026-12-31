@@ -15,11 +15,14 @@ import re
 import shutil
 import subprocess
 import sys
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
+
 from .downloads import fetch
-from .ffmpeg import run_ffmpeg
+from .ffmpeg import FfmpegError, run_ffmpeg
 
 STEMS = ("vocals", "other", "bass", "drums", "piano", "guitar")
 SEPARATOR_CHOICES = ("demucs", "demucs_hq", "roformer")
@@ -39,6 +42,7 @@ ROFORMER_URL = (
 )
 DEFAULT_STEM = "other"  # melhor na Blue (melodia em sintes); em música cantada teste --stem vocals
 DEFAULT_DIR = Path("separated")  # já está no .gitignore
+_popen = subprocess.Popen  # trocado nos testes sem afetar o ffmpeg (que também usa subprocess)
 
 
 def can_separate() -> bool:
@@ -119,23 +123,145 @@ def _demucs(
             "(no Docker: rebuild com WITH_SEPARATE=1)\n"
             "(baixa o PyTorch, vários GB; o modelo é baixado na primeira execução)"
         )
+    work = out_dir / model / f"_chunks-{src.stem}"
+    pcm = _to_pcm(src, work)
+    if pcm is not None and _frames(pcm) > CHUNK_TRIGGER * SR:
+        try:
+            _demucs_chunked(pcm, stem, out_dir, model, target.parent, work, on_progress)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        if not target.exists():
+            raise RuntimeError(f"Demucs falhou ao separar {src}: a parte pedida não foi gravada")
+        return target
+    shutil.rmtree(work, ignore_errors=True)  # música curta: o Demucs lê o arquivo original
+    _run_demucs(src, stem, out_dir, model, BarReader(MODEL_COUNT.get(model, 1), on_progress))
+    if not target.exists():
+        raise RuntimeError(f"Demucs falhou ao separar {src}: a parte pedida não foi gravada")
+    return target
+
+
+def _run_demucs(src: Path, stem: str | None, out_dir: Path, model: str, bars: "BarReader") -> None:
     cmd = [
         sys.executable, "-m", "demucs", "-d", "cpu", "-n", model,
         *(["--two-stems", stem] if stem else []), "-o", str(out_dir), str(src),
     ]  # fmt: skip
     # saída capturada: o TUI ocupa o terminal, então o Demucs não pode escrever nele
-    proc = subprocess.Popen(
+    proc = _popen(
         cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace"
     )
-    bars = BarReader(MODEL_COUNT.get(model, 1), on_progress)
     assert proc.stderr is not None
     for chunk in iter(lambda: proc.stderr.read(256), ""):
         bars.feed(chunk)
     code = proc.wait()
-    if code != 0 or not target.exists():
+    if code != 0:
         tail = bars.text().strip().splitlines()[-5:]
         raise RuntimeError(f"Demucs falhou ao separar {src}:\n" + "\n".join(tail))
-    return target
+
+
+# Música longa em pedaços: o Demucs guarda a música inteira e as partes na memória, e o pico
+# cresce ~0,3 GB por minuto (medido: 1,8 GB com 4 min, 3,6 GB com 10 min). Em pedaços de 2 min
+# com 5 s de sobreposição (emendados com crossfade), o pico fica no de uma música de 2 min.
+SR = 44100  # taxa dos modelos do Demucs
+CHUNK_SECONDS = 120.0
+OVERLAP_SECONDS = 5.0
+CHUNK_TRIGGER = 150.0  # até aqui a música vai inteira (sem emendas)
+
+
+def _to_pcm(src: Path, work: Path) -> Path | None:
+    """WAV 16 bits estéreo a 44,1 kHz, para cortar por amostra. None se o ffmpeg não lê."""
+    work.mkdir(parents=True, exist_ok=True)
+    dst = work / "full.wav"
+    try:
+        run_ffmpeg(["-y", "-i", str(src), "-vn", "-ac", "2", "-ar", str(SR),
+                    "-c:a", "pcm_s16le", str(dst)])  # fmt: skip
+    except FfmpegError:
+        return None
+    return dst
+
+
+def _frames(path: Path) -> int:
+    with wave.open(str(path)) as w:
+        return w.getnframes()
+
+
+def chunk_spans(frames: int, size: int, overlap: int) -> list[tuple[int, int]]:
+    """(início, fim) em amostras de cada pedaço; cada um sobrepõe o anterior em `overlap`.
+
+    O último pedaço nunca é menor que a sobreposição (senão a emenda não cabe nele).
+    """
+    spans, start, step = [], 0, size - overlap
+    while True:
+        end = min(start + size, frames)
+        spans.append((start, end))
+        if end >= frames:
+            return spans
+        start += step
+        if frames - start < 2 * overlap:  # sobra pequena: estica o pedaço atual até o fim
+            spans[-1] = (spans[-1][0], frames)
+            return spans
+
+
+def _demucs_chunked(
+    pcm: Path,
+    stem: str | None,
+    out_dir: Path,
+    model: str,
+    dest: Path,
+    work: Path,
+    on_progress: OnProgress | None,
+) -> None:
+    spans = chunk_spans(_frames(pcm), int(CHUNK_SECONDS * SR), int(OVERLAP_SECONDS * SR))
+    models = MODEL_COUNT.get(model, 1)
+    names = []
+    with wave.open(str(pcm)) as w:
+        params = w.getparams()
+        for i, (a, b) in enumerate(spans):
+            name = f"part{i:03d}"
+            w.setpos(a)
+            with wave.open(str(work / f"{name}.wav"), "wb") as out:
+                out.setparams(params)
+                out.writeframes(w.readframes(b - a))
+            names.append(name)
+    (work / "full.wav").unlink()
+    for i, name in enumerate(names):
+        share = (lambda f, i=i: on_progress((i + f) / len(names))) if on_progress else None
+        _run_demucs(work / f"{name}.wav", stem, work, model, BarReader(models, share))
+        (work / f"{name}.wav").unlink()  # o disco também não dobra
+    first = work / model / names[0]
+    dest.mkdir(parents=True, exist_ok=True)
+    overlap = int(OVERLAP_SECONDS * SR)
+    for part in sorted(first.glob("*.wav")):
+        pieces = [work / model / n / part.name for n in names]
+        partial = dest / f"{part.stem}.part.wav"
+        join_chunks(pieces, partial, overlap)
+        partial.replace(dest / part.name)
+
+
+def join_chunks(pieces: list[Path], dst: Path, overlap: int) -> None:
+    """Emenda WAVs que se sobrepõem em `overlap` amostras, com crossfade linear na sobreposição.
+
+    Lê um pedaço por vez: a memória não depende da duração da música.
+    """
+    tail = None  # fim do pedaço anterior, ainda não gravado
+    with wave.open(str(dst), "wb") as out:
+        for k, piece in enumerate(pieces):
+            with wave.open(str(piece)) as w:
+                if k == 0:
+                    out.setparams(w.getparams())
+                width, channels = w.getsampwidth(), w.getnchannels()
+                data = np.frombuffer(w.readframes(w.getnframes()), dtype=f"<i{width}")
+            data = data.reshape(-1, channels).astype(np.float32)
+            if tail is not None:
+                n = min(len(tail), len(data))
+                fade = np.linspace(0.0, 1.0, n, dtype=np.float32)[:, None]
+                data[:n] = tail[:n] * (1 - fade) + data[:n] * fade
+            last = k == len(pieces) - 1
+            keep = len(data) if last else max(len(data) - overlap, 0)
+            limit = float(2 ** (8 * width - 1))
+            out.writeframes(
+                np.clip(np.round(data[:keep]), -limit, limit - 1).astype(f"<i{width}").tobytes()
+            )
+            tail = None if last else data[keep:]
 
 
 class BarReader:
