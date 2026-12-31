@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
   AlertComponent,
@@ -45,6 +45,30 @@ export function gradeText(grade: number): string {
       font-size: var(--shy-text-lg);
     }
 
+    /* depois de tocar, o bloco de avaliação ganha destaque até ser respondido */
+    .rate {
+      display: flex;
+      flex-direction: column;
+      row-gap: calc(var(--shy-responsive-unit) * 3);
+    }
+
+    .ask {
+      padding-top: calc(var(--shy-responsive-unit) * 4);
+      padding-right: calc(var(--shy-responsive-unit) * 4);
+      padding-bottom: calc(var(--shy-responsive-unit) * 4);
+      padding-left: calc(var(--shy-responsive-unit) * 4);
+      border-top-left-radius: var(--shy-radius-md);
+      border-top-right-radius: var(--shy-radius-md);
+      border-bottom-right-radius: var(--shy-radius-md);
+      border-bottom-left-radius: var(--shy-radius-md);
+      background-color: var(--shy-color-primary-soft);
+    }
+
+    .ask-text {
+      color: var(--shy-color-primary-text);
+      font-weight: var(--shy-weight-semibold);
+    }
+
     .waiting {
       display: flex;
       align-items: center;
@@ -66,7 +90,17 @@ export class VariationCard {
   readonly rated = output<void>();
   readonly pick = output<void>();
 
+  /** A pessoa já tocou esta variação: é a hora de pedir a avaliação. */
+  protected readonly listened = signal(false);
+  private readonly ratedHere = signal(false);
+  protected readonly asking = computed(() => this.listened() && !this.ratedHere());
+
   protected readonly name = computed(() => this.job().variant || this.job().stem);
+
+  protected onRated(): void {
+    this.ratedHere.set(true);
+    this.rated.emit();
+  }
   protected readonly info = computed(() => {
     const r = this.job().result;
     if (!r) return '';

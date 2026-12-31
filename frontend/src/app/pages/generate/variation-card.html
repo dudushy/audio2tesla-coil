@@ -29,6 +29,7 @@
           preload="none"
           [src]="'/api/jobs/' + job().id + '/audio/result'"
           [attr.aria-label]="'Melodia: ' + name()"
+          (play)="listened.set(true)"
         ></audio>
         <p class="muted small">{{ info() }}</p>
         <div class="shy-cluster">
@@ -38,12 +39,18 @@
             <shy-badge intent="success">sem avisos</shy-badge>
           }
         </div>
-        @if (canPick()) {
-          <button shyButton type="button" variant="soft" [block]="true" (click)="pick.emit()">
-            <shy-icon slot="start" name="trophy" />Esta soou melhor
-          </button>
-        }
-        <coil-feedback [jobId]="job().id" [tags]="tags()" (saved)="rated.emit()" />
+        <!-- as duas formas de avaliar ficam juntas: as duas contam para o app aprender -->
+        <div class="rate" [class.ask]="asking()">
+          @if (asking()) {
+            <p class="ask-text"><shy-icon name="stars" /> Como soou? Sua avaliação ensina o app a escolher.</p>
+          }
+          @if (canPick()) {
+            <button shyButton type="button" variant="soft" [block]="true" (click)="pick.emit()">
+              <shy-icon slot="start" name="trophy" />Esta soou melhor
+            </button>
+          }
+          <coil-feedback [jobId]="job().id" [tags]="tags()" (saved)="onRated()" />
+        </div>
         <a shyButton [block]="true" [routerLink]="['/track', job().id]">Abrir no editor</a>
       }
       @case ('running') {
