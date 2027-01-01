@@ -52,9 +52,11 @@
         <shy-accordion-item label="Sobre os acervos" [level]="2">
           <div class="shy-stack">
             <p class="muted small">
-              A busca procura ao mesmo tempo em MIDIs (Lakh, MIDIWorld, XIVMIDI, Midis101, MIDIsite, BitMidi, VGMusic,
-              Bach Central, Midikaos), MIDIs feitos para bobina e disquete, toques de celular (RTTTL), partituras
-              clássicas (Mutopia), músicas de Minecraft (MC Utils, Note Block World) e progressões de acordes em arpejo
+              A busca procura ao mesmo tempo em melodias já de uma voz (sucessos da Billboard, clássicos do rock,
+              músicas de buzzer do Arduino, toques de celular), MIDIs (Lakh, MIDIWorld, XIVMIDI, Bard Music Player,
+              Midis101, MIDIsite, BitMidi, VGMusic, Bach Central, Midikaos), MIDIs feitos para bobina e disquete,
+              partituras (Mutopia, OpenScore Lieder e links para MuseScore, Flat.io, IMSLP e outros sites), músicas de
+              Minecraft (MC Utils, Note Block World) e progressões de acordes em arpejo
               (Free MIDI Chords: busque por emoção, graus ou tom, como
               <em>Am triste</em> ou <em>I V vi IV</em>).
             </p>
@@ -170,8 +172,9 @@
             (rejected)="send($event[0].file)"
           />
           <p class="muted small">
-            Formatos aceitos: {{ notesFormats }}. O .txt pode ser um karaokê do UltraStar, um toque de celular em RTTTL
-            ou uma partitura em texto no formato ABC.
+            Formatos aceitos: {{ notesFormats }}. O .kar é o MIDI de karaokê. O .txt pode ser um karaokê do UltraStar,
+            um toque de celular em RTTTL, uma partitura em texto no formato ABC ou uma melodia de buzzer: código de
+            Arduino, comandos beep do Linux ou linhas M300 de impressora 3D.
           </p>
           <p class="muted small">
             Partitura em PDF ou foto ainda não é lida. Se você tem a partitura num editor como o MuseScore, exporte de
@@ -180,7 +183,7 @@
           <form class="shy-stack tight" novalidate (ngSubmit)="paste()">
             <shy-form-field
               label="Ou cole a melodia em texto"
-              hint="Cole um toque de celular em RTTTL, como o do exemplo, ou uma música em notação ABC, do jeito que vem em abcnotation.com. Depois toque no botão abaixo para gerar."
+              hint="Cole um toque de celular em RTTTL, uma música em notação ABC ou uma melodia de buzzer: o código de Arduino com as notas (NOTE_E5, 8...), comandos beep do Linux ou linhas M300 de impressora 3D. Depois use o botão abaixo para gerar."
             >
               <textarea
                 shyInput

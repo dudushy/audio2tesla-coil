@@ -22,6 +22,8 @@ export const SHELF_PREVIEW = 5;
         </div>
         @if (shelf().error; as error) {
           <p class="warn small">{{ shelf().source }}: {{ error }}.</p>
+        } @else if (!shelf().results.length) {
+          <p class="warn small">Não deu para carregar esta lista agora. Tente de novo em alguns minutos.</p>
         } @else {
           <div role="list" [attr.aria-label]="shelf().title">
             @for (item of shown(); track $index) {

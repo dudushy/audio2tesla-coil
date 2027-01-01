@@ -203,7 +203,7 @@ export class ScoresPage {
     else void this.launcher.upload(file);
   }
 
-  // --- melodia colada: toque RTTTL ou música em ABC ---
+  // --- melodia colada: RTTTL, ABC ou código de bipe (Arduino, beep, M300) ---
   protected readonly pasted = signal('');
 
   protected paste(): void {

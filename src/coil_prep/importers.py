@@ -1,4 +1,5 @@
-"""Partituras e melodias em texto que viram .mid ao chegar: MusicXML, ABC, RTTTL e UltraStar.
+"""Partituras e melodias em texto que viram .mid ao chegar: MusicXML, ABC, RTTTL, UltraStar e
+código de bipe (Arduino, beep e M300).
 
 Um só lugar decide o formato, pelo nome do arquivo e, no .txt e no texto colado, pelo conteúdo.
 O .mid que sai é gerado como qualquer outro arquivo de notas enviado ao app.
@@ -14,11 +15,11 @@ import sys
 import zlib
 from pathlib import Path
 
-from . import abcnotation, musicxml, ringtones, ultrastar
+from . import abcnotation, musicxml, ringtones, tonetext, ultrastar
 from .notation import to_midi
 
 RTTTL_EXT = ".rtttl"
-TEXT_EXTS = {ultrastar.EXT, abcnotation.EXT, RTTTL_EXT}
+TEXT_EXTS = {ultrastar.EXT, abcnotation.EXT, RTTTL_EXT} | tonetext.EXTS
 EXTS = TEXT_EXTS | musicxml.EXTS  # tudo o que vira .mid ao chegar
 MAX_TEXT = abcnotation.MAX_TEXT
 # "nome:d=4,o=5,b=120:notas": o trecho do meio só traz os padrões d, o e b
@@ -47,20 +48,27 @@ def _rtttl(text: str) -> bytes:
     return ringtones.to_midi(" ".join(text.split()))
 
 
+def _tone(text: str) -> bytes:
+    return to_midi(tonetext.parse(text))
+
+
 def text_to_midi(text: str) -> bytes:
-    """Texto colado ou .txt: descobre se é UltraStar, ABC ou RTTTL e converte."""
+    """Texto colado ou .txt: descobre o formato (UltraStar, ABC, bipe ou RTTTL) e converte."""
     head = text[:4096]
     if ultrastar.looks_like(head.encode("latin-1", "replace")):
         return _guard(ultrastar.to_midi, text)
     if abcnotation.looks_like(text):
         return _guard(_abc, text)
+    if tonetext.looks_like(text):
+        return _guard(_tone, text)
     if looks_like_rtttl(text):
         return _guard(_rtttl, text)
     if "#BPM:" in head.upper():  # UltraStar sem #TITLE nem #ARTIST
         return _guard(ultrastar.to_midi, text)
     raise ValueError(
         "não reconheci o texto: esperado um toque RTTTL (nome:d=4,o=5,b=120:notas), "
-        "uma música em ABC (com o campo K:) ou um .txt do UltraStar"
+        "uma música em ABC (com o campo K:), uma melodia de Arduino (NOTE_xx), de beep ou "
+        "de M300, ou um .txt do UltraStar"
     )
 
 
@@ -87,6 +95,8 @@ def convert(data: bytes, ext: str) -> bytes:
         return _guard(_abc, text)
     if ext == RTTTL_EXT:
         return _guard(_rtttl, text)
+    if ext in tonetext.EXTS:
+        return _guard(_tone, text)
     return text_to_midi(text)
 
 

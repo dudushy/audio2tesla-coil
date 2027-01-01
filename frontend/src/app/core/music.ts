@@ -26,8 +26,11 @@ export function clock(seconds: number | null | undefined): string {
 }
 
 // Arquivos que já trazem as notas. O servidor converte em .mid as partituras MusicXML (.musicxml, .xml,
-// .mxl) e as melodias em texto: .abc, .rtttl e .txt (UltraStar, RTTTL ou ABC).
-export const NOTES_ACCEPT = '.mid,.midi,.nbs,.musicxml,.mxl,.xml,.abc,.rtttl,.txt';
-export const NOTES_FORMATS = '.mid, .nbs, MusicXML (.musicxml, .mxl, .xml), .abc, .rtttl ou .txt';
-export const isNotesFile = (name: string): boolean => /\.(midi?|nbs|musicxml|mxl|xml|abc|rtttl|txt)$/i.test(name);
+// .mxl) e as melodias em texto: .abc, .rtttl, .ino (Arduino), .gcode (M300) e .txt (UltraStar, RTTTL, ABC ou
+// código de bipe). O .kar de karaokê é um MIDI.
+export const NOTES_ACCEPT = '.mid,.midi,.kar,.nbs,.musicxml,.mxl,.xml,.abc,.rtttl,.ino,.gcode,.txt';
+export const NOTES_FORMATS =
+  '.mid, .kar, .nbs, MusicXML (.musicxml, .mxl, .xml), .abc, .rtttl, .ino, .gcode ou .txt';
+export const isNotesFile = (name: string): boolean =>
+  /\.(midi?|kar|nbs|musicxml|mxl|xml|abc|rtttl|ino|gcode|txt)$/i.test(name);
 export const withoutMidiExt = (name: string): string => name.replace(/\.midi?$/i, '');
