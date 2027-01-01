@@ -21,7 +21,10 @@ from .. import (
     backup,
     beatgrid,
     beatsaver,
+    bimmuda,
     bitmidi,
+    bmpmidi,
+    buzzersongs,
     chordpacks,
     coilmidi,
     encore,
@@ -34,8 +37,10 @@ from .. import (
     midis101,
     midiworld,
     nbssongs,
+    openscore,
     recording,
     ringtones,
+    rockcorpus,
     scores,
     spotify,
     xivmidi,
@@ -76,7 +81,8 @@ NOT_BUILT = (
 )
 AUDIO_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".webm"}
 # partituras e melodias em texto (MusicXML, ABC, RTTTL, .txt do UltraStar) viram .mid ao chegar
-UPLOAD_EXTS = AUDIO_EXTS | NOTE_EXTS | importers.EXTS
+KAR_EXT = ".kar"  # karaokê: é um MIDI com a letra, guardado como .mid
+UPLOAD_EXTS = AUDIO_EXTS | NOTE_EXTS | importers.EXTS | {KAR_EXT}
 # formatos que gravadores de navegador/celular produzem (aceitos só como gravação)
 RECORDING_EXTS = AUDIO_EXTS | {".mp4", ".aac", ".3gp", ".amr"}
 MAX_SCORE = 20 * 1024 * 1024  # partitura: bem menos que o teto de áudio
@@ -263,6 +269,32 @@ class PasteIn(BaseModel):
     methods: str = "melody,all"
 
 
+class BimmudaIn(BaseModel):
+    path: str  # "bimmuda_dataset/<ano>/<pos>/<ano>_<pos>_full.mid" (ver bimmuda.index)
+    methods: str = "melody,all"
+
+
+class BmpMidiIn(BaseModel):
+    id: int  # número da música no Bard Music Player
+    methods: str = "melody,all"
+
+
+class BuzzerIn(BaseModel):
+    source: str  # "robsoncouto" ou "hibit" (ver buzzersongs.REPOS)
+    path: str
+    methods: str = "melody,all"
+
+
+class RockCorpusIn(BaseModel):
+    id: str  # ver rockcorpus.index
+    methods: str = "melody,all"
+
+
+class LiederIn(BaseModel):
+    path: str  # "scores/<compositor>/<coleção>/<canção>/<id>.mxl" (ver openscore.index)
+    methods: str = "melody,all"
+
+
 class CoilMidiIn(BaseModel):
     source: str  # "tesla" ou "floppy" (ver coilmidi.REPOS)
     path: str
@@ -432,6 +464,10 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         data = await file.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "arquivo maior que 100 MB")
+        if ext == KAR_EXT and not is_recording:
+            if not data.startswith(b"MThd"):
+                raise HTTPException(422, "este .kar não é um karaokê em MIDI")
+            ext = ".mid"
         # hash no nome: o mesmo arquivo reaproveita o cache do Demucs ao testar outro stem
         if ext in importers.EXTS and not is_recording:  # partitura ou melodia em texto
             if len(data) > MAX_SCORE:
@@ -1072,7 +1108,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
 
     @app.post("/api/paste/generate")
     def paste_generate(body: PasteIn):
-        """Converte a melodia colada (RTTTL ou ABC) em .mid e gera as variações."""
+        """Converte a melodia colada (RTTTL, ABC, Arduino, beep ou M300) em .mid e gera."""
         text = body.text.strip()
         if not text:
             raise HTTPException(422, "cole a melodia antes de gerar")
@@ -1084,6 +1120,65 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(422, str(e)) from None
         title = " ".join(body.title.split())[:80] or importers.title_of(text) or "Melodia colada"
         return notes_batch(data, title, ".mid", body.methods, "Texto colado", kind="arquivo")
+
+    @app.post("/api/bimmuda/generate")
+    def bimmuda_generate(body: BimmudaIn):
+        """Baixa a melodia (1 voz) de um sucesso da Billboard e gera as variações."""
+        try:
+            song, data = bimmuda.download(body.path)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar a música agora") from None
+        title = " - ".join(x for x in (song["artist"], song["title"]) if x)
+        return notes_batch(data, title[:80], ".mid", body.methods, "Sucessos da Billboard")
+
+    @app.post("/api/bmpmidi/generate")
+    def bmpmidi_generate(body: BmpMidiIn):
+        """Baixa o .mid do Bard Music Player e gera as variações."""
+        try:
+            song, data = bmpmidi.download(body.id)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar a música agora") from None
+        title = " - ".join(x for x in (song["artist"], song["title"]) if x)
+        return notes_batch(data, title[:80], ".mid", body.methods, "Bard Music Player")
+
+    @app.post("/api/buzzer/generate")
+    def buzzer_generate(body: BuzzerIn):
+        """Baixa a melodia de buzzer (.ino do Arduino), converte em .mid e gera as variações."""
+        try:
+            title, data = buzzersongs.download(body.source, body.path)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar a música agora") from None
+        return notes_batch(data, title[:80], ".mid", body.methods, "Músicas de buzzer")
+
+    @app.post("/api/rockcorpus/generate")
+    def rockcorpus_generate(body: RockCorpusIn):
+        """Monta o .mid da melodia vocal transcrita no Rock Corpus e gera as variações."""
+        try:
+            song, data = rockcorpus.download(body.id)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar a música agora") from None
+        title = " - ".join(x for x in (song["artist"], song["title"]) if x)
+        return notes_batch(data, title[:80], ".mid", body.methods, "Rock Corpus")
+
+    @app.post("/api/lieder/generate")
+    def lieder_generate(body: LiederIn):
+        """Baixa a partitura (.mxl) do OpenScore Lieder, converte em .mid e gera as variações."""
+        try:
+            song, data = openscore.download(body.path)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except OSError:
+            raise HTTPException(502, "não consegui baixar a partitura agora") from None
+        title = " - ".join(x for x in (song["composer"], song["title"]) if x)
+        return notes_batch(data, title[:80], ".mid", body.methods, "OpenScore Lieder")
 
     @app.post("/api/coilmidi/generate")
     def coilmidi_generate(body: CoilMidiIn):

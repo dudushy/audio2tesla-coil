@@ -14,7 +14,10 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 
 from . import (
     beatsaver,
+    bimmuda,
     bitmidi,
+    bmpmidi,
+    buzzersongs,
     chordpacks,
     coilmidi,
     encore,
@@ -24,7 +27,9 @@ from . import (
     midiworld,
     nbssongs,
     noteblockworld,
+    openscore,
     ringtones,
+    rockcorpus,
     scores,
     sitelinks,
     xivmidi,
@@ -33,6 +38,22 @@ from . import (
 TIMEOUT = 20.0  # s por busca; o resto da página não espera uma fonte lenta
 
 SOURCES = {
+    "bimmuda": {
+        "label": "Sucessos da Billboard (BiMMuDa)",
+        "kind": "Melodia de 1 voz",
+        "about": "A melodia principal, já em uma voz, das 5 músicas mais tocadas de cada ano, "
+        "de 1950 em diante, transcrita à mão. Busque por título, artista ou ano. Sem licença "
+        "declarada: uso pessoal.",
+        "url": "https://github.com/madelinehamilton/BiMMuDa",
+    },
+    "rockcorpus": {
+        "label": "Clássicos do rock (Rock Corpus)",
+        "kind": "Melodia de 1 voz",
+        "about": "A melodia cantada de ~190 músicas da lista das 500 maiores da Rolling Stone, "
+        "transcrita de ouvido, no andamento da gravação. Transcrições CC BY 4.0 (Trevor de "
+        "Clercq e David Temperley).",
+        "url": "https://rockcorpus.midside.com/",
+    },
     "lakh": {
         "label": "Lakh MIDI Dataset",
         "kind": "MIDI",
@@ -52,12 +73,28 @@ SOURCES = {
         "do FFXIV. Sem licença declarada: uso pessoal.",
         "url": "https://xivmidi.com/files?bandsize=1",
     },
+    "bmpmidi": {
+        "label": "Bard Music Player",
+        "kind": "MIDI",
+        "about": "~8,6 mil MIDIs de pop, rock, anime e jogos arranjados por fãs para os bardos "
+        "do FFXIV (cada instrumento toca uma nota por vez). Os solos já são uma voz só. Sem "
+        "licença declarada: uso pessoal.",
+        "url": "https://bardmusicplayer.com/midis",
+    },
     "ringtones": {
         "label": "Toques de celular (RTTTL)",
         "kind": "Melodia de 1 voz",
         "about": "~11 mil toques de celular de pop, rock, jogos e TV (PICAXE e FlipperMusicRTTTL): "
         "melodias de uma voz feitas para onda quadrada. Sem licença declarada: uso pessoal.",
         "url": "https://picaxe.com/rtttl-ringtones-for-tune-command/",
+    },
+    "buzzer": {
+        "label": "Músicas de buzzer (Arduino)",
+        "kind": "Melodia de 1 voz",
+        "about": "~95 melodias escritas para o buzzer do Arduino, o mesmo tipo de som da "
+        "bobina: temas de filmes, jogos, pop e clássicos (arduino-songs, de Robson Couto, e "
+        "hibit-dev/buzzer, MIT).",
+        "url": "https://github.com/robsoncouto/arduino-songs",
     },
     "coilmidi": {
         "label": "MIDIs para bobina e disquete",
@@ -98,6 +135,13 @@ SOURCES = {
         "about": "Partituras clássicas em domínio público e Creative Commons, com o MIDI delas.",
         "url": "https://www.mutopiaproject.org/",
     },
+    "lieder": {
+        "label": "OpenScore Lieder",
+        "kind": "Partitura (MusicXML)",
+        "about": "~1,4 mil canções do século XIX para voz e piano (Schubert, Schumann, "
+        "Brahms...), em domínio público (CC0). A linha da voz é a melodia.",
+        "url": "https://github.com/OpenScore/Lieder",
+    },
     "chords": {
         "label": "Free MIDI Chords",
         "kind": "Progressão de acordes",
@@ -113,6 +157,15 @@ SOURCES = {
         "nem download automático. O app abre uma pesquisa na web em cada um; baixe o .mid e "
         "envie em Gerar.",
         "url": "https://github.com/albertmeronyo/awesome-midi-sources",
+    },
+    "scorelinks": {
+        "label": "Sites de partituras",
+        "kind": "Partitura ou MIDI",
+        "about": "MuseScore, Flat.io, Music Box Maniacs, Ichigo's, VGLeadSheets, IMSLP, Musica "
+        "Brasilis, abcnotation.com, Cyber Hymnal e National Anthems: sites que não permitem "
+        "download automático. O app abre uma pesquisa na web em cada um; baixe o arquivo "
+        "(MusicXML, MIDI ou ABC) e envie na aba Enviar.",
+        "url": "https://musescore.com/sheetmusic",
     },
     "encore": {
         "label": "Chorus Encore (Clone Hero)",
@@ -201,6 +254,110 @@ def _xivmidi(q: str, page: int) -> dict:
         for s in r["results"]
     ]
     return {"results": items, "total": None, "has_next": r["has_next"]}
+
+
+def _bimmuda_item(s: dict) -> dict:
+    return {
+        "title": s["title"],
+        "subtitle": s["artist"],
+        "detail": f"{s['year']} · {s['position']}º lugar do ano",
+        "action": {
+            "type": "generate",
+            "endpoint": "/api/bimmuda/generate",
+            "body": {"path": s["path"]},
+        },
+    }
+
+
+def _bimmuda(q: str, page: int) -> dict:
+    r = bimmuda.search(q, page)
+    return {
+        "results": [_bimmuda_item(s) for s in r["results"]],
+        "total": r["total"],
+        "has_next": r["has_next"],
+    }
+
+
+def _rock_item(s: dict) -> dict:
+    return {
+        "title": s["title"],
+        "subtitle": s["artist"],
+        "detail": " · ".join(x for x in (s["year"], "melodia vocal") if x),
+        "action": {
+            "type": "generate",
+            "endpoint": "/api/rockcorpus/generate",
+            "body": {"id": s["id"]},
+        },
+    }
+
+
+def _rockcorpus(q: str, page: int) -> dict:
+    r = rockcorpus.search(q, page)
+    return {
+        "results": [_rock_item(s) for s in r["results"]],
+        "total": r["total"],
+        "has_next": r["has_next"],
+    }
+
+
+def _bmpmidi(q: str, page: int) -> dict:
+    r = bmpmidi.search(q, page)
+    items = [
+        {
+            "title": s["title"],
+            "subtitle": s["artist"],
+            "detail": " · ".join(
+                x for x in (s["size"], _downloads(s["downloads"]), s["duration"]) if x
+            ),
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/bmpmidi/generate",
+                "body": {"id": s["id"]},
+            },
+        }
+        for s in r["results"]
+    ]
+    return {"results": items, "total": None, "has_next": r["has_next"]}
+
+
+def _buzzer_item(s: dict) -> dict:
+    return {
+        "title": s["title"],
+        "subtitle": s["group"],
+        "detail": "",
+        "action": {
+            "type": "generate",
+            "endpoint": "/api/buzzer/generate",
+            "body": {"source": s["source"], "path": s["path"]},
+        },
+    }
+
+
+def _buzzer(q: str, page: int) -> dict:
+    r = buzzersongs.search(q, page)
+    return {
+        "results": [_buzzer_item(s) for s in r["results"]],
+        "total": r["total"],
+        "has_next": r["has_next"],
+    }
+
+
+def _lieder(q: str, page: int) -> dict:
+    r = openscore.search(q, page)
+    items = [
+        {
+            "title": s["title"],
+            "subtitle": s["composer"],
+            "detail": s["collection"],
+            "action": {
+                "type": "generate",
+                "endpoint": "/api/lieder/generate",
+                "body": {"path": s["path"]},
+            },
+        }
+        for s in r["results"]
+    ]
+    return {"results": items, "total": r["total"], "has_next": r["has_next"]}
 
 
 def _ringtones(q: str, page: int) -> dict:
@@ -440,6 +597,19 @@ def _sitelinks(q: str, page: int) -> dict:
     return {"results": items, "total": len(items), "has_next": False}
 
 
+def _scorelinks(q: str, page: int) -> dict:
+    items = [
+        {
+            "title": f"Pesquisar no {s['name']}",
+            "subtitle": s["about"],
+            "detail": "pesquisa na web restrita ao site",
+            "action": {"type": "link", "url": s["url"]},
+        }
+        for s in (sitelinks.links(q, "scores") if page == 0 else [])
+    ]
+    return {"results": items, "total": len(items), "has_next": False}
+
+
 def _bitmidi(q: str, page: int) -> dict:
     r = bitmidi.search(q, page)
     items = [
@@ -455,18 +625,24 @@ def _bitmidi(q: str, page: int) -> dict:
 
 
 PROVIDERS = {
+    "bimmuda": _bimmuda,
+    "rockcorpus": _rockcorpus,
     "lakh": _lakh,
     "midiworld": _midiworld,
     "xivmidi": _xivmidi,
+    "bmpmidi": _bmpmidi,
     "ringtones": _ringtones,
+    "buzzer": _buzzer,
     "coilmidi": _coilmidi,
     "midis101": _midis101,
     "midisite": _midisite,
     "mcutils": _mcutils,
     "noteblockworld": _noteblockworld,
     "mutopia": _mutopia,
+    "lieder": _lieder,
     "chords": _chords,
     "sitelinks": _sitelinks,
+    "scorelinks": _scorelinks,
     "bitmidi": _bitmidi,
     "encore": _encore,
     "beatsaver": _beatsaver,
@@ -570,6 +746,18 @@ def _shelf_coil() -> list[dict]:
     ]
 
 
+def _shelf_billboard() -> list[dict]:
+    return [_bimmuda_item(s) for s in bimmuda.index() if s["position"] == 1]
+
+
+def _shelf_rock() -> list[dict]:
+    return [_rock_item(s) for s in rockcorpus.index()[:50]]
+
+
+def _shelf_buzzer() -> list[dict]:
+    return [_buzzer_item(s) for s in buzzersongs.index()]
+
+
 def _shelf_classic() -> list[dict]:
     return [
         {
@@ -609,6 +797,18 @@ SHELVES = {
         "midis101",
         _shelf_week,
     ),
+    "billboard": (
+        "Nº 1 da Billboard, ano a ano",
+        "A melodia da música mais tocada de cada ano, da mais recente a 1950, já em uma voz.",
+        "bimmuda",
+        _shelf_billboard,
+    ),
+    "rock": (
+        "Clássicos do rock",
+        "A melodia cantada das 50 primeiras da lista da Rolling Stone (Rock Corpus, CC BY 4.0).",
+        "rockcorpus",
+        _shelf_rock,
+    ),
     "solo": (
         "Arranjos de 1 voz mais baixados",
         "Os arranjos solo mais baixados do XIVMIDI: já são uma voz só, soam limpos na bobina.",
@@ -620,6 +820,12 @@ SHELVES = {
         "MIDIs arranjados para bobinas musicais (teslaworksumn/tesla-coil-midi).",
         "coilmidi",
         _shelf_coil,
+    ),
+    "buzzer": (
+        "Feitas para buzzer",
+        "Melodias escritas para o buzzer do Arduino: uma nota por vez, como na bobina.",
+        "buzzer",
+        _shelf_buzzer,
     ),
     "classic": (
         "Clássicas famosas",
