@@ -27,6 +27,7 @@ from .. import (
     encore,
     feedback,
     history,
+    importers,
     lakh,
     learn,
     library,
@@ -37,7 +38,6 @@ from .. import (
     ringtones,
     scores,
     spotify,
-    ultrastar,
     xivmidi,
 )
 from .. import notes as notes_mod
@@ -74,10 +74,12 @@ NOT_BUILT = (
     "<p>Na pasta <code>frontend/</code>, rode <code>npm ci</code> e <code>npm run build</code> "
     "e recarregue esta página. A API já está no ar.</p></html>"
 )
-# .txt = música do UltraStar (karaokê): vira .mid ao chegar
-UPLOAD_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".webm", *NOTE_EXTS, ultrastar.EXT}
+AUDIO_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".webm"}
+# partituras e melodias em texto (MusicXML, ABC, RTTTL, .txt do UltraStar) viram .mid ao chegar
+UPLOAD_EXTS = AUDIO_EXTS | NOTE_EXTS | importers.EXTS
 # formatos que gravadores de navegador/celular produzem (aceitos só como gravação)
-RECORDING_EXTS = (UPLOAD_EXTS - NOTE_EXTS) | {".mp4", ".aac", ".3gp", ".amr"}
+RECORDING_EXTS = AUDIO_EXTS | {".mp4", ".aac", ".3gp", ".amr"}
+MAX_SCORE = 20 * 1024 * 1024  # partitura: bem menos que o teto de áudio
 MAX_UPLOAD = 100 * 1024 * 1024  # 100 MB
 
 
@@ -255,6 +257,12 @@ class RingtoneIn(BaseModel):
     methods: str = "melody,all"
 
 
+class PasteIn(BaseModel):
+    text: str  # toque RTTTL ou música em ABC, como copiado de um site
+    title: str = ""
+    methods: str = "melody,all"
+
+
 class CoilMidiIn(BaseModel):
     source: str  # "tesla" ou "floppy" (ver coilmidi.REPOS)
     path: str
@@ -425,9 +433,11 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "arquivo maior que 100 MB")
         # hash no nome: o mesmo arquivo reaproveita o cache do Demucs ao testar outro stem
-        if ext == ultrastar.EXT and not is_recording:  # karaokê: a voz com altura vira .mid
+        if ext in importers.EXTS and not is_recording:  # partitura ou melodia em texto
+            if len(data) > MAX_SCORE:
+                raise HTTPException(413, "partitura maior que 20 MB")
             try:
-                data, ext = ultrastar.to_midi(ultrastar.decode(data)), ".mid"
+                data, ext = await run_in_threadpool(importers.convert, data, ext), ".mid"
             except ValueError as e:
                 raise HTTPException(422, str(e)) from None
         dest = data_dir / "input" / f"{name}-{hashlib.sha1(data).hexdigest()[:8]}{ext}"
@@ -922,7 +932,9 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
             raise HTTPException(502, "não consegui baixar a música agora") from None
         return notes_batch(data, Path(body.name).stem, ".nbs", body.methods, "MC Utils")
 
-    def notes_batch(data: bytes, title: str, ext: str, methods: str, origin: str = "") -> dict:
+    def notes_batch(
+        data: bytes, title: str, ext: str, methods: str, origin: str = "", kind: str = "acervo"
+    ) -> dict:
         """Salva um arquivo de notas baixado de um acervo e gera as variações pedidas."""
         chosen = [m.strip() for m in methods.split(",") if m.strip()]
         if any(m not in (*METHOD_CHOICES, "all", SMART) for m in chosen):
@@ -931,7 +943,7 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         dest = data_dir / "input" / f"{name}-{hashlib.sha1(data).hexdigest()[:8]}{ext}"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
-        history.record(data_dir, "acervo", str(dest), title, origin)
+        history.record(data_dir, kind, str(dest), title, origin)
         return submit_batch(str(dest), True, ["mix"], chosen or ["melody"])
 
     def submit_batch(
@@ -1057,6 +1069,21 @@ def create_app(data_dir: Path, manager: JobManager | None = None, static: Path =
         except OSError:
             raise HTTPException(502, "não consegui baixar o toque agora") from None
         return notes_batch(data, title[:80] or "toque", ".mid", body.methods, "Toques de celular")
+
+    @app.post("/api/paste/generate")
+    def paste_generate(body: PasteIn):
+        """Converte a melodia colada (RTTTL ou ABC) em .mid e gera as variações."""
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "cole a melodia antes de gerar")
+        if len(text) > importers.MAX_TEXT:
+            raise HTTPException(413, "texto grande demais")
+        try:
+            data = importers.text_to_midi(text)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        title = " ".join(body.title.split())[:80] or importers.title_of(text) or "Melodia colada"
+        return notes_batch(data, title, ".mid", body.methods, "Texto colado", kind="arquivo")
 
     @app.post("/api/coilmidi/generate")
     def coilmidi_generate(body: CoilMidiIn):

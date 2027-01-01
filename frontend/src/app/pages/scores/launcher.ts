@@ -33,6 +33,11 @@ export class Launcher {
     await this.run(`Enviando ${file.name}…`, () => this.api.upload(form));
   }
 
+  /** Melodia em texto (RTTTL ou ABC) colada na página. */
+  async paste(text: string): Promise<void> {
+    await this.run('Convertendo a melodia colada…', () => this.api.post<Batch>('/api/paste/generate', { text }));
+  }
+
   private async run(
     text: string,
     request: () => Promise<Batch>,

@@ -25,6 +25,9 @@ export function clock(seconds: number | null | undefined): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-// .txt = música do UltraStar (karaokê): o servidor converte a voz em .mid
-export const isNotesFile = (name: string): boolean => /\.(midi?|nbs|txt)$/i.test(name);
+// Arquivos que já trazem as notas. O servidor converte em .mid as partituras MusicXML (.musicxml, .xml,
+// .mxl) e as melodias em texto: .abc, .rtttl e .txt (UltraStar, RTTTL ou ABC).
+export const NOTES_ACCEPT = '.mid,.midi,.nbs,.musicxml,.mxl,.xml,.abc,.rtttl,.txt';
+export const NOTES_FORMATS = '.mid, .nbs, MusicXML (.musicxml, .mxl, .xml), .abc, .rtttl ou .txt';
+export const isNotesFile = (name: string): boolean => /\.(midi?|nbs|musicxml|mxl|xml|abc|rtttl|txt)$/i.test(name);
 export const withoutMidiExt = (name: string): string => name.replace(/\.midi?$/i, '');

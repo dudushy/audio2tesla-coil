@@ -140,6 +140,19 @@ Jogos de ritmo têm acervos enormes de músicas populares feitos por fãs. Cada 
 
 São arranjos e áudio de músicas protegidas: só para uso pessoal. Código: `src/coil_prep/beatsaver.py`, `beatgrid.py`, `encore.py` e `ultrastar.py`.
 
+### Partituras e melodias em texto (MusicXML, ABC, RTTTL)
+
+Além de `.mid` e `.nbs`, o envio de arquivo (em **Gerar** e na aba **Enviar** de Partituras) aceita formatos que já trazem as notas escritas. Cada um vira um `.mid` ao chegar e segue como qualquer arquivo de notas:
+
+- **MusicXML** (`.musicxml`, `.xml` e o compactado `.mxl`): o formato de troca dos editores de partitura (MuseScore, Sibelius, Finale, Dorico) e a saída dos programas que leem partitura em PDF ou foto. Cada parte vira uma trilha, e cada pauta de uma parte também (as duas mãos do piano saem separadas). São lidos acidentes, ligaduras, acordes, vozes, instrumentos transpositores, mudanças de andamento, ritornelos e casas de 1ª/2ª vez. Ficam de fora apojaturas, notas de guia, percussão sem altura e os saltos D.C., D.S. e coda.
+- **ABC** (`.abc`): melodias em texto dos acervos de música tradicional (abcnotation.com). São lidos tom e modo, oitavas, durações, ritmo pontuado, quiálteras, ligaduras, acordes, várias vozes, ritornelos e casas. De um arquivo com várias músicas, só a primeira é usada.
+- **RTTTL** (`.rtttl`): toques de celular, já de uma voz só.
+- **`.txt`**: o app descobre pelo conteúdo se é UltraStar, RTTTL ou ABC.
+
+Na aba **Enviar** também dá para **colar a melodia** em RTTTL ou ABC, sem salvar arquivo. Partitura em **PDF ou foto** ainda não é lida: abra no editor de partituras e exporte como MusicXML ou MIDI.
+
+Na linha de comando, sem abrir o app: `python -m coil_prep.importers partitura.mxl saida.mid`. Os leitores foram conferidos nota a nota contra o [music21](https://www.music21.org/) em partituras e melodias reais. Código: `src/coil_prep/importers.py`, `musicxml.py`, `abcnotation.py` e `notation.py`.
+
 ### Andamento e previsão
 
 Enquanto gera, cada variação mostra a etapa atual (baixar, cortar, separar com o Demucs, extrair a melodia, dar a nota, gerar a onda), uma barra de andamento, o tempo decorrido e uma previsão do tempo restante. Num lote com mais de uma variação aparece também uma barra geral ("Gerando a variação 3 de 6"), que conta as variações de outra música ainda na fila e as separações já feitas por uma variação anterior (essas vêm do cache e não custam de novo). O editor da faixa mostra a mesma barra.

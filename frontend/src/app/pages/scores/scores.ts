@@ -17,7 +17,7 @@ import {
 } from '@shyland-dev/ui';
 import { Announcer } from '../../core/announcer';
 import { Api, messageOf } from '../../core/api';
-import { isNotesFile } from '../../core/music';
+import { NOTES_ACCEPT, NOTES_FORMATS, isNotesFile } from '../../core/music';
 import { storage } from '../../core/storage';
 import type { LibrarySource, Shelf } from '../../core/types';
 import { Status } from '../../shared/status';
@@ -192,12 +192,24 @@ export class ScoresPage {
     storage.set(TAB_KEY, this.tab());
   }
 
-  // --- envio de .mid: pelo campo ou soltando em qualquer ponto da página ---
+  // --- envio de arquivo de notas: pelo campo ou soltando em qualquer ponto da página ---
+  protected readonly notesAccept = NOTES_ACCEPT;
+  protected readonly notesFormats = NOTES_FORMATS;
+
   protected send(file: File | undefined): void {
     this.midi.set([]);
     if (!file) return;
-    if (!isNotesFile(file.name)) this.launcher.fail('Envie um arquivo .mid, .midi, .nbs ou .txt do UltraStar.');
+    if (!isNotesFile(file.name)) this.launcher.fail(`Envie um arquivo ${NOTES_FORMATS}.`);
     else void this.launcher.upload(file);
+  }
+
+  // --- melodia colada: toque RTTTL ou música em ABC ---
+  protected readonly pasted = signal('');
+
+  protected paste(): void {
+    const text = this.pasted().trim();
+    if (!text) this.launcher.fail('Cole a melodia antes de gerar.');
+    else void this.launcher.paste(text);
   }
 
   protected onDragOver(event: DragEvent): void {

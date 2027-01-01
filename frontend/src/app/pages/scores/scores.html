@@ -161,14 +161,44 @@
       <shy-tab value="upload" label="Enviar">
         <div class="panel shy-stack block">
           <shy-file-dropzone
-            label="Enviar arquivo .mid, .nbs ou .txt do UltraStar"
-            accept=".mid,.midi,.nbs,.txt"
+            label="Enviar arquivo de notas, partitura ou melodia"
+            [accept]="notesAccept"
             prompt="Toque para escolher ou arraste o arquivo até aqui; a geração começa na hora"
             removeLabel="Remover"
             [files]="midi()"
             (filesChange)="send($event[0])"
             (rejected)="send($event[0].file)"
           />
+          <p class="muted small">
+            Formatos aceitos: {{ notesFormats }}. O .txt pode ser um karaokê do UltraStar, um toque de celular em RTTTL
+            ou uma partitura em texto no formato ABC.
+          </p>
+          <p class="muted small">
+            Partitura em PDF ou foto ainda não é lida. Se você tem a partitura num editor como o MuseScore, exporte de
+            lá como MusicXML ou MIDI; senão, procure a música nos acervos acima.
+          </p>
+          <form class="shy-stack tight" novalidate (ngSubmit)="paste()">
+            <shy-form-field
+              label="Ou cole a melodia em texto"
+              hint="Cole um toque de celular em RTTTL, como o do exemplo, ou uma música em notação ABC, do jeito que vem em abcnotation.com. Depois toque no botão abaixo para gerar."
+            >
+              <textarea
+                shyInput
+                name="melody"
+                rows="5"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="Ex.: Mario:d=4,o=5,b=100:16e6,16e6,32p,8e6,16c6,8e6,8g6"
+                [(ngModel)]="pasted"
+              ></textarea>
+            </shy-form-field>
+            <div>
+              <button shyButton type="submit" [loading]="launcher.busy()">
+                <shy-icon slot="start" name="play-fill" /><span class="long">Gerar da melodia colada</span>
+              </button>
+            </div>
+          </form>
           <p class="muted small">
             Sites para baixar o arquivo:
             <a href="https://bitmidi.com/" target="_blank" rel="noopener noreferrer">BitMidi</a>,
@@ -180,7 +210,9 @@
             <a href="https://noteblock.world/" target="_blank" rel="noopener noreferrer">Note Block World</a>
             (Minecraft, .nbs) e
             <a href="https://usdb.animux.de/" target="_blank" rel="noopener noreferrer">USDB</a>
-            (karaokê UltraStar, .txt; pede conta). Use só para fins pessoais e respeite as regras de cada site.
+            (karaokê UltraStar, .txt; pede conta). Melodias em ABC para copiar e colar:
+            <a href="https://abcnotation.com/" target="_blank" rel="noopener noreferrer">abcnotation.com</a> (música
+            tradicional). Use só para fins pessoais e respeite as regras de cada site.
           </p>
         </div>
       </shy-tab>
