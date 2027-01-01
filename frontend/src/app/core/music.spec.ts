@@ -27,6 +27,8 @@ describe('music', () => {
     expect(isNotesFile('a.MID')).toBe(true);
     expect(isNotesFile('a.nbs')).toBe(true);
     expect(isNotesFile('Banda - Música.txt')).toBe(true);
+    for (const name of ['a.musicxml', 'a.MXL', 'a.xml', 'a.abc', 'a.rtttl']) expect(isNotesFile(name)).toBe(true);
+    expect(isNotesFile('a.pdf')).toBe(false);
     expect(isNotesFile('a.mp3')).toBe(false);
   });
 });

@@ -32,7 +32,7 @@ import {
 } from '@shyland-dev/ui';
 import { Announcer } from '../../core/announcer';
 import { Api, ApiError, messageOf } from '../../core/api';
-import { isNotesFile, parseTime } from '../../core/music';
+import { NOTES_ACCEPT, NOTES_FORMATS, isNotesFile, parseTime } from '../../core/music';
 import { MicRecorder } from '../../core/recorder';
 import { SolePlayer } from '../../core/sole-player';
 import { storage } from '../../core/storage';
@@ -112,6 +112,8 @@ export class Generate {
   protected readonly source = signal<Source>('url');
   protected readonly url = signal('');
   protected readonly files = signal<File[]>([]);
+  protected readonly notesAccept = NOTES_ACCEPT;
+  protected readonly notesFormats = NOTES_FORMATS;
   protected readonly kind = signal<'hum' | 'music'>('hum');
   protected readonly mic = new MicRecorder();
   protected readonly canRecord = MicRecorder.supported;
@@ -265,7 +267,7 @@ export class Generate {
     this.fail(
       first.reason === 'size'
         ? `${first.file.name} passa de 100 MB.`
-        : `${first.file.name} não é um áudio, .mid, .nbs ou .txt do UltraStar.`,
+        : `${first.file.name} não é um formato aceito. Envie áudio, ${NOTES_FORMATS}.`,
     );
   }
 
