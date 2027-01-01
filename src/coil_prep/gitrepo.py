@@ -5,6 +5,7 @@ GitHub aceita 60 pedidos por hora) e cada arquivo é baixado do endereço "raw",
 quando a pessoa pede. Nada é copiado para o repositório nem para a imagem do app.
 """
 
+import http.client
 import json
 import threading
 import time
@@ -32,8 +33,11 @@ def _get(url: str, limit: int, accept: str = "*/*") -> bytes:
             time.sleep(wait)
         _last = time.monotonic()
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
-    with urllib.request.urlopen(req, timeout=30) as res:
-        data = res.read(limit + 1)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as res:
+            data = res.read(limit + 1)
+    except http.client.HTTPException as e:  # resposta cortada ou malformada
+        raise OSError(str(e)) from None
     if len(data) > limit:
         raise ValueError("arquivo grande demais")
     return data
@@ -45,6 +49,14 @@ def fold(text: str) -> str:
     return "".join(c for c in norm if not unicodedata.combining(c))
 
 
+def load_json(data: bytes):
+    """json.loads que só falha com ValueError (JSON aninhado demais também)."""
+    try:
+        return json.loads(data)
+    except RecursionError:
+        raise ValueError("resposta malformada") from None
+
+
 def tree(repo: str, branch: str) -> list[str]:
     """Caminhos de todos os arquivos do repositório (lista guardada por 1 dia)."""
     key = (repo, branch)
@@ -53,14 +65,16 @@ def tree(repo: str, branch: str) -> list[str]:
         return hit[1]
     url = f"https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1"
     try:
-        data = json.loads(_get(url, MAX_TREE, "application/vnd.github+json"))
+        data = load_json(_get(url, MAX_TREE, "application/vnd.github+json"))
+        if not isinstance(data, dict) or not isinstance(data.get("tree"), list):
+            raise ValueError("resposta malformada")  # noqa: TRY004
     except (OSError, ValueError):
         if hit:  # API fora do ar ou no limite de pedidos: a lista vencida ainda serve
             return hit[1]
         raise
     paths = [
         t["path"]
-        for t in data.get("tree", [])
+        for t in data["tree"]
         if isinstance(t, dict) and t.get("type") == "blob" and isinstance(t.get("path"), str)
     ]
     if paths:

@@ -55,6 +55,7 @@ def clean_caches(monkeypatch):
     for module in (bimmuda, buzzersongs, openscore, rockcorpus):
         monkeypatch.setattr(module, "_index", (0.0, []))
     monkeypatch.setattr(rockcorpus, "_songs", {})
+    monkeypatch.setattr(rockcorpus, "_failed", 0.0)
     monkeypatch.setattr(rockcorpus, "MIN_INTERVAL", 0.0)
     monkeypatch.setattr(bmpmidi, "_cache", {})
     monkeypatch.setattr(bmpmidi, "_files", {})
@@ -651,3 +652,102 @@ def test_new_archives_answer_the_unified_search_in_the_common_shape(monkeypatch,
     assert len(library._shelf_buzzer()) == 3
     for key in ("billboard", "rock", "buzzer"):
         assert library.SHELVES[key][2] in library.SOURCES
+
+
+# --- respostas malformadas e texto hostil (achados da revisão) ---
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "NOTE_C4 { " + "/* " * 300_000,
+        "x" + "\n" * 1_000_000 + "x",
+        "NOTE_C4 { a[" + " " * 1_000_000,
+        "beep -f1" + " -n -r999 -l0 -d0" * 100_000,
+    ],
+)
+def test_review_inputs_that_were_quadratic_are_now_linear(text):
+    start = time.monotonic()
+    tonetext.looks_like(text)
+    try:
+        importers.text_to_midi(text)
+    except ValueError:
+        pass
+    assert time.monotonic() - start < 5.0
+
+
+def test_beep_reads_every_command_of_a_line_in_order():
+    one_line = "beep -f 440 -l 100 && beep -f 880 -l 100; sleep 1\nbeep -f 262 -l 100 # fim"
+    assert notes_of(tonetext.parse_beep(one_line)) == [
+        (0.0, 0.1, 69),
+        (0.1, 0.2, 81),
+        (1.2, 1.3, 60),
+    ]
+
+
+def test_arduino_picks_the_number_array_with_the_size_of_the_melody():
+    sketch = "int pins[]={2,3}; int m[]={NOTE_C4,NOTE_D4,NOTE_E4}; int d[]={4,4,2};"
+    assert [(round(b - a, 3), p) for a, b, p in tonetext.parse_arduino(sketch).voices[0][1]] == [
+        (0.25, 60),
+        (0.25, 62),
+        (0.5, 64),
+    ]
+    code = "a = b / c; // x\nint m[] = {NOTE_C4, 4}; /* sem fim"
+    assert tonetext._strip_comments(code) == "a = b / c;  \nint m[] = {NOTE_C4, 4};  "
+
+
+@pytest.mark.parametrize(
+    "body", [b"[]", b'{"tree": null}', b"[" * 100_000, b"<html>", b'{"tree": [1, {"path": 2}]}']
+)
+def test_malformed_github_answers_never_become_a_500(monkeypatch, tmp_path, body):
+    monkeypatch.setattr(gitrepo, "_get", lambda *a: body)
+    client = TestClient(create_app(tmp_path / "data"))
+    for endpoint, payload in (
+        ("/api/buzzer/generate", {"source": "hibit", "path": "a/a.ino"}),
+        ("/api/lieder/generate", {"path": "scores/a/b/c/d.mxl"}),
+    ):
+        assert client.post(endpoint, json=payload).status_code in (422, 502), endpoint
+    one = library.search("doom", "lieder")["sources"][0]
+    assert one["results"] == [] and one.get("error") or body.startswith(b'{"tree": [')
+
+
+def test_malformed_site_answers_never_become_a_500(monkeypatch, tmp_path):
+    client = TestClient(create_app(tmp_path / "data"))
+    monkeypatch.setattr(bmpmidi, "_get", lambda url, limit: b"[" * 100_000)
+    assert client.post("/api/bmpmidi/generate", json={"id": 3}).status_code == 422
+    huge = json.dumps({"docs": [bmp_doc(1, "A", downloads=1e999)]}).encode()
+    monkeypatch.setattr(bmpmidi, "_get", lambda url, limit: huge)
+    assert bmpmidi.search("a")["results"][0]["downloads"] == 0
+    monkeypatch.setattr(gitrepo, "_get", lambda *a: b'a,b\n"' + b"x" * 200_000)
+    assert client.post("/api/bimmuda/generate", json={"path": "p.mid"}).status_code == 422
+    monkeypatch.setattr(rockcorpus, "_get", lambda url, limit: b"<html>fora do ar</html>")
+    assert client.post("/api/rockcorpus/generate", json={"id": "heyjude"}).status_code == 422
+
+
+def test_rock_corpus_zip_is_read_with_a_ceiling_and_failures_are_remembered(monkeypatch):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("rock_corpus_v2-1/rs200_melody/hey_jude_tdc.mel", "[F] 5 | 3 |")
+        z.writestr("rock_corpus_v2-1/rs200_melody/bomba_dt.mel", "1 | " * 200_000)  # 800 KB
+        z.writestr("rock_corpus_v2-1/rs200_melody/lzma_dt.mel", "1 |", zipfile.ZIP_LZMA)
+    mels, tims = rockcorpus._unzip(buf.getvalue())
+    assert list(mels) == ["heyjude"] and tims == {}
+    monkeypatch.setattr(rockcorpus, "MAX_UNPACKED", 5)
+    with pytest.raises(ValueError, match="grande demais"):
+        rockcorpus._unzip(buf.getvalue())
+    with pytest.raises(ValueError, match="corrompido"):
+        rockcorpus._unzip(b"PK\x03\x04 lixo")
+    calls = []
+
+    def down(url, limit):
+        calls.append(url)
+        raise OSError("fora do ar")
+
+    monkeypatch.setattr(rockcorpus, "_get", down)
+    for _ in range(3):
+        with pytest.raises(OSError):
+            rockcorpus.index()
+    assert len(calls) == 1  # não insiste no site a cada busca
+    good = [{"id": "heyjude", "title": "Hey Jude", "artist": "", "year": "", "rank": 8}]
+    monkeypatch.setattr(rockcorpus, "_index", (time.monotonic() - rockcorpus.INDEX_TTL - 1, good))
+    assert rockcorpus.index() == good  # lista vencida continua valendo enquanto o site não volta

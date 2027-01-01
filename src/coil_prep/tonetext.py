@@ -8,6 +8,9 @@ perto que existe do que a bobina toca (uma frequência por vez, liga e desliga):
   exemplo toneMelody (figura 4 = 1/4 de segundo, mais 30% de pausa).
 - **beep**: `beep -f 440 -l 200 -n -f 494 -l 200` (Hz e ms; `-D` e `-d` são pausas, `-r` repete).
 - **M300**: `M300 S440 P200` (Hz e ms), com `G4 P200` de pausa, como nas impressoras 3D.
+
+O texto vem de fora (colado, enviado ou baixado): toda expressão regular aqui é de tempo linear e
+o trabalho total tem teto.
 """
 
 import math
@@ -20,18 +23,18 @@ MAX_TEXT = 2 * 1024 * 1024
 MAX_REPEATS = 1000
 SEMITONE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
-_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
-_ARRAY = re.compile(r"(\w{1,60})\s*\[\s*\w{0,20}\s*\]\s*(?:PROGMEM\s*)?=\s*\{([^{}]*)\}")
+_ARRAY = re.compile(r"(\w{1,60})\s*\[\s*(?:\w{1,20}\s*)?\]\s*(?:PROGMEM\s*)?=\s*\{([^{}]*)\}")
 _TEMPO = re.compile(r"\btempo\s*=\s*(\d{1,4})\b", re.IGNORECASE)
 _NOTE = re.compile(r"NOTE_([A-G])([SB]?)(\d)")  # S = sustenido, B = bemol
 _NUMBER = re.compile(r"-?\d{1,7}(?:\.\d{1,6})?")
 _ARDUINO = re.compile(r"\bNOTE_[A-G][SB]?\d\b")
-_BEEP = re.compile(r"(?:^|[\s;&|])beep\s+-", re.MULTILINE)
+_BEEP = re.compile(r"(?:^|[ \t;&|])beep[ \t]+-", re.MULTILINE)
 _BEEP_OPT = re.compile(r"(?:^|\s)-([fldDr])\s*(\d{1,7}(?:\.\d{1,6})?)")
 _BEEP_NEW = re.compile(r"\s(?:-n|--new)(?=\s|$)")
-_SLEEP = re.compile(r"(?:^|[\s;&|])sleep\s+(\d{1,4}(?:\.\d{1,6})?)\s*$")
-_M300 = re.compile(r"^\s*M300\b", re.MULTILINE | re.IGNORECASE)
-_GCODE = re.compile(r"^\s*(M300|G4)\b([^;\n]*)", re.IGNORECASE)
+_SEGMENT = re.compile(r"[;&|]+")
+_SLEEP = re.compile(r"sleep\s+(\d{1,4}(?:\.\d{1,6})?)")
+_M300 = re.compile(r"^[ \t]*M300\b", re.MULTILINE | re.IGNORECASE)
+_GCODE = re.compile(r"[ \t]*(M300|G4)\b([^;\n]*)", re.IGNORECASE)
 _PARAM = re.compile(r"([SP])\s*(\d{1,7}(?:\.\d{1,6})?)", re.IGNORECASE)
 
 
@@ -64,9 +67,13 @@ class _Line:
     def __init__(self) -> None:
         self.notes: list[tuple[float, float, int]] = []
         self.now = 0.0
+        self.steps = 0
 
     def add(self, pitch: int | None, sounding: float, step: float) -> None:
         """Toca `pitch` por `sounding` s e avança `step` s (None = pausa)."""
+        self.steps += 1
+        if self.steps > 2 * MAX_NOTES:  # pausas e repetições também contam
+            raise ValueError("a melodia tem notas demais")
         if pitch is not None and sounding > 0 and 0 <= pitch <= 127:
             if len(self.notes) >= MAX_NOTES:
                 raise ValueError("a melodia tem notas demais")
@@ -79,6 +86,33 @@ class _Line:
         if not self.notes:
             raise ValueError("a melodia não tem notas")
         return Song(bpm, [("Melodia", self.notes)])
+
+
+def _strip_comments(code: str) -> str:
+    """Tira `// ...` e `/* ... */` numa passada só (comentário sem fim vai até o fim do texto)."""
+    out = []
+    pos, size = 0, len(code)
+    while pos < size:
+        start = code.find("/", pos)
+        if start < 0 or start + 1 >= size:
+            break
+        mark = code[start + 1]
+        if mark == "/":
+            end = code.find("\n", start)
+        elif mark == "*":
+            end = code.find("*/", start + 2)
+            end = end + 2 if end >= 0 else -1
+        else:
+            out.append(code[pos : start + 1])
+            pos = start + 1
+            continue
+        out.append(code[pos:start])
+        out.append(" ")
+        if end < 0:
+            return "".join(out)
+        pos = end
+    out.append(code[pos:])
+    return "".join(out)
 
 
 def _pitch(token: str) -> int | None | bool:
@@ -99,13 +133,15 @@ def _number(token: str) -> float | None:
 
 
 def parse_arduino(text: str) -> Song:
-    code = _COMMENT.sub(" ", text)
+    if len(text) > MAX_TEXT:
+        raise ValueError("texto grande demais")
+    code = _strip_comments(text)
     tempo_match = _TEMPO.search(code)
     tempo = float(tempo_match[1]) if tempo_match else DEFAULT_BPM
     if not 10 <= tempo <= 1000:
         tempo = DEFAULT_BPM
     pitches: list[int | None] = []
-    figures: list[float] = []
+    numeric: list[list[float]] = []
     for _, body in _ARRAY.findall(code):
         tokens = [t for t in (part.strip() for part in body.split(",")) if t]
         if not tokens:
@@ -128,8 +164,10 @@ def parse_arduino(text: str) -> Song:
             return line.song(tempo)
         if has_note and all(p is not False for p in as_pitch):
             pitches = pitches or as_pitch
-        elif all(n is not None for n in as_number) and not figures:
-            figures = as_number
+        elif all(n is not None for n in as_number):
+            numeric.append(as_number)
+    # as figuras são o vetor de números do tamanho da melodia (há outros, como o dos pinos)
+    figures = next((n for n in numeric if len(n) == len(pitches)), numeric[0] if numeric else [])
     if not pitches or not figures:
         raise ValueError(
             "não achei a melodia do Arduino: esperado um vetor com NOTE_xx e as figuras "
@@ -148,37 +186,45 @@ def parse_arduino(text: str) -> Song:
     return line.song()
 
 
+def _beep(line: _Line, command: str) -> None:
+    """Um comando `beep ...`: cada trecho separado por -n é uma nota."""
+    for part in _BEEP_NEW.split(command):
+        opts = {"f": 440.0, "l": 200.0, "r": 1.0, "d": 0.0, "D": 0.0}
+        seen = set()
+        for key, value in _BEEP_OPT.findall(part):
+            opts[key] = float(value)
+            seen.add(key)
+        repeats = int(min(max(opts["r"], 1.0), MAX_REPEATS))
+        between = opts["D"] if "D" in seen else opts["d"] if "d" in seen else 100.0
+        length = opts["l"] / 1000.0
+        pitch = hz_to_midi(opts["f"])
+        for i in range(repeats):
+            last = i == repeats - 1
+            gap = opts["D"] if last and "D" in seen else 0.0 if last else between
+            line.add(pitch, length, length + gap / 1000.0)
+
+
 def parse_beep(text: str) -> Song:
+    if len(text) > MAX_TEXT:
+        raise ValueError("texto grande demais")
     line = _Line()
-    joined = re.sub(r"\\\s*\n", " ", text)
+    joined = text.replace("\\\r\n", " ").replace("\\\n", " ")
     for raw in joined.splitlines():
-        command = raw.split("#", 1)[0]
-        pause = _SLEEP.search(command)
-        if pause:
-            line.add(None, 0.0, float(pause[1]))
-            continue
-        start = _BEEP.search(command)
-        if not start:
-            continue
-        for part in _BEEP_NEW.split(command[start.start() :]):
-            opts = {"f": 440.0, "l": 200.0, "r": 1.0, "d": 0.0, "D": 0.0}
-            seen = set()
-            for key, value in _BEEP_OPT.findall(part):
-                opts[key] = float(value)
-                seen.add(key)
-            if not seen & {"f", "l"} and "beep" not in part:
+        # "beep ...; sleep 1 && beep ...": cada comando da linha, na ordem
+        for segment in _SEGMENT.split(raw.split("#", 1)[0]):
+            command = segment.strip()
+            if command.startswith("beep") and (len(command) == 4 or command[4] in " \t"):
+                _beep(line, command)
                 continue
-            repeats = int(min(max(opts["r"], 1.0), MAX_REPEATS))
-            between = opts["D"] if "D" in seen else opts["d"] if "d" in seen else 100.0
-            for i in range(repeats):
-                last = i == repeats - 1
-                gap = opts["D"] if last and "D" in seen else 0.0 if last else between
-                length = opts["l"] / 1000.0
-                line.add(hz_to_midi(opts["f"]), length, length + gap / 1000.0)
+            pause = _SLEEP.match(command)
+            if pause:
+                line.add(None, 0.0, float(pause[1]))
     return line.song()
 
 
 def parse_m300(text: str) -> Song:
+    if len(text) > MAX_TEXT:
+        raise ValueError("texto grande demais")
     line = _Line()
     for raw in text.splitlines():
         m = _GCODE.match(raw)

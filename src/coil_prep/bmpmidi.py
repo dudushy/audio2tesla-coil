@@ -10,11 +10,13 @@ tem termos de uso nem licença para os arquivos: como no XIVMIDI, uso pessoal, u
 com no mínimo 1 s entre pedidos. Nunca commitar os MIDIs.
 """
 
-import json
+import http.client
 import threading
 import time
 import urllib.parse
 import urllib.request
+
+from .gitrepo import load_json
 
 BASE = "https://bardmusicplayer.com"
 FILES = f"{BASE}/api/midis/file/"
@@ -38,6 +40,7 @@ SIZES = {
 }
 
 _lock = threading.Lock()
+_mem = threading.Lock()  # protege os dois caches
 _last = 0.0
 _cache: dict[tuple[str, int], tuple[float, dict]] = {}
 _files: dict[int, tuple[dict, bytes]] = {}
@@ -51,8 +54,11 @@ def _get(url: str, limit: int) -> bytes:
             time.sleep(wait)
         _last = time.monotonic()
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=30) as res:
-            data = res.read(limit + 1)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as res:
+                data = res.read(limit + 1)
+        except http.client.HTTPException as e:  # resposta cortada ou malformada
+            raise OSError(str(e)) from None
     if len(data) > limit:
         raise ValueError("arquivo grande demais")
     return data
@@ -61,7 +67,7 @@ def _get(url: str, limit: int) -> bytes:
 def _int(value) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -95,7 +101,7 @@ def _song(doc) -> dict | None:
 
 def _page(params: dict) -> tuple[list[dict], bool]:
     url = f"{BASE}/api/midis?{urllib.parse.urlencode(params)}"
-    data = json.loads(_get(url, MAX_JSON))
+    data = load_json(_get(url, MAX_JSON))
     docs = data.get("docs") if isinstance(data, dict) else None
     songs = [s for s in map(_song, docs if isinstance(docs, list) else []) if s]
     return songs, bool(isinstance(data, dict) and data.get("hasNextPage"))
@@ -109,7 +115,8 @@ def search(query: str, page: int = 0) -> dict:
     if page < 0:
         raise ValueError("página inválida")
     key = (query.lower(), page)
-    hit = _cache.get(key)
+    with _mem:
+        hit = _cache.get(key)
     if hit and time.monotonic() - hit[0] < TTL:
         return hit[1]
     found: dict[int, dict] = {}
@@ -128,9 +135,10 @@ def search(query: str, page: int = 0) -> dict:
             found.setdefault(s["id"], s)
     results = sorted(found.values(), key=lambda s: -s["downloads"])
     data = {"results": results, "has_next": has_next}
-    if len(_cache) >= 100:
-        _cache.pop(next(iter(_cache)))
-    _cache[key] = (time.monotonic(), data)
+    with _mem:
+        if len(_cache) >= 100:
+            _cache.pop(next(iter(_cache)), None)
+        _cache[key] = (time.monotonic(), data)
     return data
 
 
@@ -138,8 +146,10 @@ def download(song_id: int) -> tuple[dict, bytes]:
     """(música, bytes do .mid). O endereço do arquivo vem da própria API, pelo número."""
     if not (isinstance(song_id, int) and 0 < song_id < MAX_ID):
         raise ValueError("música inválida")
-    if song_id not in _files:
-        data = json.loads(_get(f"{BASE}/api/midis/{song_id}", MAX_JSON))
+    with _mem:
+        found = _files.get(song_id)
+    if found is None:
+        data = load_json(_get(f"{BASE}/api/midis/{song_id}", MAX_JSON))
         song = _song(data.get("doc") if isinstance(data, dict) else None)
         if song is None or song["id"] != song_id:
             raise ValueError("música não encontrada no acervo")
@@ -147,7 +157,9 @@ def download(song_id: int) -> tuple[dict, bytes]:
         midi = _get(urllib.parse.quote(song["url"], safe=":/%()!*'~,;@&=+$"), MAX_FILE)
         if not midi.startswith(b"MThd"):
             raise ValueError("o arquivo baixado não é um MIDI")
-        if len(_files) >= 30:
-            _files.pop(next(iter(_files)))
-        _files[song_id] = (song, midi)
-    return _files[song_id]
+        found = (song, midi)
+        with _mem:
+            if len(_files) >= 30:
+                _files.pop(next(iter(_files)), None)
+            _files[song_id] = found
+    return found

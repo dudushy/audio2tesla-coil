@@ -43,8 +43,12 @@ def index() -> list[dict]:
             for y, p in _MELODY.findall(melodies)
         }
         text = gitrepo.raw(REPO, BRANCH, METADATA, MAX_CSV).decode("utf-8-sig", "replace")
+        try:
+            rows = list(csv.DictReader(io.StringIO(text)))
+        except csv.Error:
+            raise ValueError("tabela do acervo malformada") from None
         out = []
-        for row in csv.DictReader(io.StringIO(text)):
+        for row in rows:
             try:
                 key = (int(row["Year"]), int(row["Position"]))
             except (KeyError, TypeError, ValueError):

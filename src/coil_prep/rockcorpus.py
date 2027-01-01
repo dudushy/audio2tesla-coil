@@ -14,12 +14,14 @@ dura até a seguinte, uma pausa (`R`) ou um compasso vazio. O `.tim` dá o insta
 na gravação original, então o andamento sai igual ao do disco.
 """
 
+import http.client
 import io
 import re
 import threading
 import time
 import urllib.request
 import zipfile
+import zlib
 
 from . import gitrepo
 from .notation import MAX_NOTES, Song, to_midi
@@ -34,6 +36,9 @@ INDEX_TTL = 7 * 24 * 3600.0
 MAX_ZIP = 4 * 1024 * 1024
 MAX_LIST = 256 * 1024
 MAX_TEXT = 256 * 1024
+MAX_ENTRIES = 5000  # o zip de verdade tem 1.418
+MAX_UNPACKED = 16 * 1024 * 1024
+RETRY = 600.0  # s até tentar de novo depois de uma falha
 MAX_MEASURES = 5000
 MAX_SLOTS = 512  # partes de um compasso
 MAJOR = (0, 2, 4, 5, 7, 9, 11)
@@ -52,6 +57,7 @@ _lock = threading.Lock()
 _net = threading.Lock()
 _last = 0.0
 _index: tuple[float, list[dict]] = (0.0, [])
+_failed = 0.0  # quando a última montagem da lista falhou
 _songs: dict[str, tuple[str, str]] = {}  # id -> (texto do .mel, texto do .tim)
 
 _MEL = re.compile(r"rs200_melody/([\w'.-]+)_(?:dt|tdc)\.mel")
@@ -72,6 +78,8 @@ def _get(url: str, limit: int) -> bytes:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=30) as res:
                 data = res.read(limit + 1)
+        except http.client.HTTPException as e:  # resposta cortada ou malformada
+            raise OSError(str(e)) from None
         finally:
             _last = time.monotonic()
     if len(data) > limit:
@@ -234,25 +242,62 @@ def parse(mel: str, timing: str = "") -> Song:
     return Song(240.0 / length if length > 0 else 120.0, [("Voz", notes)])
 
 
-def index() -> list[dict]:
-    """[{id, title, artist, year, rank}] das músicas com melodia (guardado por 1 semana)."""
-    global _index
-    with _lock:
-        stamp, cached = _index
-        if cached and time.monotonic() - stamp < INDEX_TTL:
-            return cached
-        listing = _get(LIST_URL, MAX_LIST).decode("utf-8", "replace")
-        with zipfile.ZipFile(io.BytesIO(_get(ZIP_URL, MAX_ZIP))) as z:
-            mels: dict[str, str] = {}
-            tims: dict[str, str] = {}
-            for info in z.infolist():
-                if info.filename.startswith("__MACOSX") or info.file_size > MAX_TEXT:
+def _unzip(data: bytes) -> tuple[dict[str, str], dict[str, str]]:
+    """(melodias, tempos) do zip, por nome. O tamanho declarado no zip não é confiável: cada
+    arquivo é lido até o teto, e o total descompactado também tem teto."""
+    mels: dict[str, str] = {}
+    tims: dict[str, str] = {}
+    total = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for info in z.infolist()[:MAX_ENTRIES]:
+                if info.filename.startswith("__MACOSX"):
+                    continue
+                if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                     continue
                 mel, tim = _MEL.search(info.filename), _TIM.search(info.filename)
+                if not (mel or tim):
+                    continue
+                with z.open(info) as member:
+                    raw = member.read(MAX_TEXT + 1)
+                total += len(raw)
+                if total > MAX_UNPACKED:
+                    raise ValueError("zip do acervo grande demais")
+                if len(raw) > MAX_TEXT:
+                    continue
+                text = raw.decode("utf-8", "replace")
                 if mel:
-                    mels[_plain(mel[1])] = z.read(info).decode("utf-8", "replace")
-                elif tim:
-                    tims[_plain(tim[1])] = z.read(info).decode("utf-8", "replace")
+                    mels[_plain(mel[1])] = text
+                else:
+                    tims[_plain(tim[1])] = text
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError):
+        raise ValueError("zip do acervo corrompido") from None
+    return mels, tims
+
+
+def index() -> list[dict]:
+    """[{id, title, artist, year, rank}] das músicas com melodia (guardado por 1 semana).
+
+    Se o site falhar, vale a lista anterior, e a próxima tentativa fica para daqui a 10 min.
+    """
+    global _index, _songs, _failed
+    with _lock:
+        stamp, cached = _index
+        now = time.monotonic()
+        if cached and now - stamp < INDEX_TTL:
+            return cached
+        if _failed and now - _failed < RETRY:
+            if cached:
+                return cached
+            raise OSError("o site do acervo não respondeu há pouco")
+        try:
+            listing = _get(LIST_URL, MAX_LIST).decode("utf-8", "replace")
+            mels, tims = _unzip(_get(ZIP_URL, MAX_ZIP))
+        except (OSError, ValueError):
+            _failed = time.monotonic()
+            if cached:
+                return cached
+            raise
         out = []
         songs = {}
         for line in listing.splitlines():
@@ -277,10 +322,12 @@ def index() -> list[dict]:
                 }
             )
         out.sort(key=lambda s: s["rank"])
-        if out:
-            _songs.clear()
-            _songs.update(songs)
-            _index = (time.monotonic(), out)
+        if not out:
+            _failed = time.monotonic()
+            return cached
+        _songs = songs  # troca de uma vez: quem está lendo fica com o dicionário antigo
+        _failed = 0.0
+        _index = (time.monotonic(), out)
         return out
 
 
@@ -298,7 +345,8 @@ def search(query: str, page: int = 0) -> dict:
 def download(song_id: str) -> tuple[dict, bytes]:
     """(música, bytes do .mid) gerado da transcrição."""
     song = next((s for s in index() if s["id"] == song_id), None)
-    if song is None or song_id not in _songs:
+    pair = _songs.get(song_id)
+    if song is None or pair is None:
         raise ValueError("música não encontrada no acervo")
-    mel, tim = _songs[song_id]
+    mel, tim = pair
     return song, to_midi(parse(mel, tim))
