@@ -1,7 +1,6 @@
 """Notação ABC (.abc): melodias escritas em texto, feitas para copiar e colar.
 
-É o formato dos acervos de música tradicional e popular mantidos pela comunidade (The Session,
-abcnotation.com): uma melodia cabe em poucas linhas, como
+É o formato dos acervos de música tradicional e popular mantidos pela comunidade (abcnotation.com): uma melodia cabe em poucas linhas, como
 
     X:1
     T:Parabéns

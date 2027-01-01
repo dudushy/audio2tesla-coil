@@ -145,7 +145,7 @@ São arranjos e áudio de músicas protegidas: só para uso pessoal. Código: `s
 Além de `.mid` e `.nbs`, o envio de arquivo (em **Gerar** e na aba **Enviar** de Partituras) aceita formatos que já trazem as notas escritas. Cada um vira um `.mid` ao chegar e segue como qualquer arquivo de notas:
 
 - **MusicXML** (`.musicxml`, `.xml` e o compactado `.mxl`): o formato de troca dos editores de partitura (MuseScore, Sibelius, Finale, Dorico) e a saída dos programas que leem partitura em PDF ou foto. Cada parte vira uma trilha, e cada pauta de uma parte também (as duas mãos do piano saem separadas). São lidos acidentes, ligaduras, acordes, vozes, instrumentos transpositores, mudanças de andamento, ritornelos e casas de 1ª/2ª vez. Ficam de fora apojaturas, notas de guia, percussão sem altura e os saltos D.C., D.S. e coda.
-- **ABC** (`.abc`): melodias em texto dos acervos de música tradicional (abcnotation.com, The Session). São lidos tom e modo, oitavas, durações, ritmo pontuado, quiálteras, ligaduras, acordes, várias vozes, ritornelos e casas. De um arquivo com várias músicas, só a primeira é usada.
+- **ABC** (`.abc`): melodias em texto dos acervos de música tradicional (abcnotation.com). São lidos tom e modo, oitavas, durações, ritmo pontuado, quiálteras, ligaduras, acordes, várias vozes, ritornelos e casas. De um arquivo com várias músicas, só a primeira é usada.
 - **RTTTL** (`.rtttl`): toques de celular, já de uma voz só.
 - **`.txt`**: o app descobre pelo conteúdo se é UltraStar, RTTTL ou ABC.
 
