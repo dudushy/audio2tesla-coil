@@ -9,7 +9,7 @@ App web (roda em Docker) que transforma uma música (link do YouTube ou do Spoti
 A bobina toca **uma nota por vez** como onda quadrada, de baixa fidelidade. Por isso o app não "limpa" a mixagem: ele extrai só a **melodia**, como alguém murmurando, e a gera em onda quadrada dentro da faixa de frequência que a bobina toca bem.
 
 ```
-link ou arquivo → (trecho início/fim) → (Demucs: isola um stem) → notas (SwiftF0 na voz, Basic Pitch nos instrumentos, ou .mid) → 1 voz por instante
+link ou arquivo → (trecho início/fim) → (Demucs: isola um stem) → notas (GAME na voz cantada da música, HSPE na voz gravada, Basic Pitch nos instrumentos, ou .mid) → 1 voz por instante
 → áudio: ritmo encaixado na grade do tempo da música → música inteira transposta em oitavas para o meio da faixa
 → oitava pelo contorno dentro da faixa da bobina → onda quadrada 50% (pico -8 dBFS) → WAV + MIDI
 ```
@@ -100,8 +100,10 @@ O áudio toca **no navegador**, então sai pela saída P2 do notebook, a mesma d
   - **Demucs** (~24 s), **Demucs fino** (`htdemucs_ft`, ~90 s, menos vazamento) e **RoFormer** (Mel-Band RoFormer pelo [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator), ~112 s, o melhor para isolar a voz; nas outras partes usa o Demucs).
   - Partes **piano** e **guitar** pelo Demucs de 6 partes (`htdemucs_6s`, ~23 s).
   - Forma **Voz da música (RMVPE)**: mede a melodia cantada direto na música ([RMVPE](https://github.com/Dream-High/RMVPE), pesos MIT do projeto RVC, em ONNX; ~0,05 s por segundo de áudio) com a mesma limpeza de notas e sílabas da afinação exata.
+  - **Voz cantada (GAME)**: quando a melodia vem da voz separada da música (**Automático**, **Melodia + baixo** e **vocals · afinação exata**), as notas são lidas pelo [GAME](https://github.com/openvpi/GAME), um modelo treinado para achar onde cada nota cantada começa e acaba, em ONNX (46 MB; ~0,08 s por segundo de áudio). Em 13 músicas do conjunto de teste do [MIR-ST500](https://github.com/york135/singing_transcription_ICASSP2021), com a voz separada pelo Demucs, ele acertou 68% das notas e ficou 86% do tempo na nota certa, contra 35% e 69% do medidor de altura com regras usado antes (que continua como reserva se o modelo não puder ser baixado). `COIL_GAME=off` desliga; `COIL_GAME=medium` ou `large` trocam o tamanho, sem ganho medido. A semente é fixa: a mesma música dá as mesmas notas.
+  - **Voz gravada (HSPE)**: cantarolar, assobiar e a afinação exata fora da voz separada medem a altura com o [HSPE](https://github.com/IAHispano/HSPE) (ONNX de 6,6 MB). Na voz limpa do [Vocadito](https://zenodo.org/records/5578807) ele empata com o SwiftF0 usado antes (72% x 70% das notas); com acompanhamento no mesmo volume da voz acerta 66% contra 50% e soa fora de hora 5% do tempo contra 15%. O SwiftF0 fica de reserva.
   - Forma **YourMT3+** (pelo [mt3-infer](https://github.com/openmirlab/mt3-infer)): transcrição de vários instrumentos, mais precisa que o Basic Pitch em música cheia; ~1 s por segundo de áudio.
-  - Os modelos baixam na 1ª vez para o volume de cache, com retomada se a conexão cair: RoFormer 913 MB, YourMT3+ 536 MB, RMVPE 362 MB. `WITH_MT3=0` no build deixa o YourMT3+ de fora.
+  - Os modelos baixam na 1ª vez para o volume de cache, com retomada se a conexão cair: RoFormer 913 MB, YourMT3+ 536 MB, RMVPE 362 MB, GAME 46 MB, HSPE 6,6 MB. `WITH_MT3=0` no build deixa o YourMT3+ de fora.
 - **Notas da bobina:** ao gerar, cada nota é movida por oitavas para uma nota ouvida na calibragem (se nenhuma oitava dela foi ouvida, fica dentro da faixa). O editor de faixa permite qualquer nota entre a mais grave e a mais aguda.
 - **Rede local:** o compose publica a porta **1337** em `0.0.0.0`, então celulares/PCs da mesma rede acessam o app. A API não tem autenticação e baixa vídeos a pedido: use só em rede confiável e não faça port-forward no roteador. Para voltar a só-local: `COIL_BIND=127.0.0.1 docker compose up -d`. Se o firewall do host bloquear (ex.: `sudo ufw allow 1337/tcp`), libere a porta.
 - **HTTPS:** a porta 1337 atende `http` e `https`. Abrir uma página por `http://<IP>:1337` leva a `https://<IP>:1337`, porque o navegador só libera o microfone em endereço seguro (`http://localhost:1337` continua em HTTP). O certificado é autoassinado, criado na 1ª execução em `data/tls/`: cada aparelho mostra um aviso na primeira vez (**Avançado → Continuar**). Se o IP mudar, o `./start.sh` gera outro e o aviso volta. Para desativar: `COIL_HTTPS=0`.
@@ -234,7 +236,8 @@ Extras: `[midi]` (Basic Pitch com TensorFlow; fixa `numpy<2` e `setuptools<81`),
 - [Demucs](https://github.com/adefossez/demucs) (MIT), separação de stems
 - [Basic Pitch](https://github.com/spotify/basic-pitch) (Apache-2.0, Spotify), áudio → MIDI
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), download de áudio
-- [SwiftF0](https://github.com/lars76/swift-f0) (MIT), altura da voz
+- [GAME](https://github.com/openvpi/GAME) (código MIT, pesos CC BY-NC-SA 4.0), notas da voz cantada
+- [HSPE](https://github.com/IAHispano/HSPE) (código MIT, pesos de uso não comercial) e [SwiftF0](https://github.com/lars76/swift-f0) (MIT), altura da voz
 - [Angular](https://angular.dev) (MIT) e [`@shyland-dev/ui`](https://www.npmjs.com/package/@shyland-dev/ui), interface
 - [BSMG wiki](https://bsmg.wiki/mapping/map-format) (formato dos mapas de Beat Saber) e [GuitarGame_ChartFormats](https://thenathannator.github.io/GuitarGame_ChartFormats/) (formato do `notes.mid` do Rock Band/Clone Hero): referência de formato, nenhum código foi reutilizado
 - [midi2tesla](https://github.com/yspacedev/midi2tesla): referência de ideia, nenhum código foi reutilizado
@@ -250,7 +253,9 @@ O código do projeto é MIT. A imagem e os modelos usam componentes de terceiros
 | `audio-separator` + Mel-Band RoFormer (Kimberley Jensen) | stem de voz (`roformer`) | código MIT; **pesos: não verificado** | baixados do release do `python-audio-separator`. Pesquisa externa diz que o autor relicenciou de GPL-3.0 para MIT em 22/04/2026, mas um wrapper ainda rotula CC-BY-NC-SA-4.0. Confirme no model card antes de redistribuir a imagem com esse stem |
 | RMVPE (ONNX de `lj1995/VoiceConversionWebUI`) | forma `vocalpitch` | código Apache-2.0; **pesos: não verificado** | repositório do RVC, sem licença declarada no arquivo do modelo |
 | `mt3-infer` + YourMT3+ | forma `mt3` (imagem full) | wrapper MIT; **ambíguo** | o repositório original do YourMT3 declara GPL-3.0, mas os arquivos copiados para o `mt3-infer` trazem cabeçalho Apache-2.0. Desligue com `--build-arg WITH_MT3=0` se isso for um problema para você. Os dados de treino incluem MAESTRO (não comercial) |
-| [SwiftF0](https://github.com/lars76/swift-f0) | altura da voz (`exact` e `auto`) | MIT | modelo ONNX de 135 KB vem no pacote |
+| [GAME](https://github.com/openvpi/GAME) 1.0.3 (Team OpenVPI) | notas da voz cantada separada (`auto`, `melobass`, `exact` em `vocals`) | código MIT; **pesos CC BY-NC-SA 4.0** | uso não comercial; zip ONNX baixado da release do GitHub. O laço de inferência em `game.py` segue o `ONNX.md` do projeto. Verificado em 02/01/2027 |
+| [HSPE](https://github.com/IAHispano/HSPE) 2.1.0 (IAHispano) | altura da voz gravada (`exact`) | código MIT; **pesos só para pesquisa e uso não comercial** | treinado com bases de uso não comercial (GTSinger); ONNX baixado do Hugging Face numa revisão fixa. Verificado em 02/01/2027 |
+| [SwiftF0](https://github.com/lars76/swift-f0) | reserva do HSPE | MIT | modelo ONNX de 135 KB vem no pacote |
 | yt-dlp | download | Unlicense | veja o aviso sobre os termos do YouTube acima |
 | free-midi-chords (Ludovic Drolez) | lista de progressões em `chordpacks_data.py` | MIT | aviso de copyright mantido no arquivo; os MIDIs são gerados pelo app, nada é baixado |
 

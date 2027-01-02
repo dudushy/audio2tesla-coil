@@ -2,24 +2,40 @@
 
 O Basic Pitch é feito para música com vários instrumentos: arredonda cada nota para o semitom e
 confunde harmônicos da voz com notas. Aqui a frequência fundamental é medida quadro a quadro
-(SwiftF0); o que é ruído, respiração ou silêncio fica de fora, a oscilação natural da voz
-(vibrato, deslizes curtos) é alisada e cada trecho estável vira uma nota na altura mediana em que
-foi cantado, com os centésimos de semitom preservados: nada é transposto nem "afinado".
+(HSPE; SwiftF0 de reserva); o que é ruído, respiração ou silêncio fica de fora, a oscilação
+natural da voz (vibrato, deslizes curtos) é alisada e cada trecho estável vira uma nota na altura
+mediana em que foi cantado, com os centésimos de semitom preservados: nada é transposto nem
+"afinado". As janelas das regras são em segundos: valem para qualquer medidor (o RMVPE usa as
+mesmas, com quadros de 10 ms).
+
+A voz separada de uma música cantada não passa por aqui: ver `game.py` e `pipeline.sung_notes`.
 """
 
+import importlib.util
+import logging
+import os
 from pathlib import Path
 
 import numpy as np
 
+from .downloads import fetch
 from .ffmpeg import decode_mono
 
 SR = 16000
-HOP = 256  # 16 ms por quadro (o do SwiftF0)
+HOP = 160  # 10 ms por quadro (o do HSPE)
+SWIFT_HOP = 256  # 16 ms por quadro (o do SwiftF0)
+HSPE_VERSION = "2.1.0"
+HSPE_URL = (  # revisão fixa do repositório de pesos
+    "https://huggingface.co/IAHispano/HSPE/resolve/"
+    "abd9eb3f0bce2ac5d72246faadd71a1d9ff0e0c1/v2.1.0/hspe_offline.onnx"
+)
+HSPE_BYTES = 6_575_465
+HSPE_ATTEMPTS = 3  # há o SwiftF0 de reserva: sem rede, desiste em segundos
 FMIN, FMAX = 50.0, 2000.0  # G1 a B6: voz grave até assobio
-VOICED = 0.5  # confiança mínima do SwiftF0 para haver altura (a recomendada pelo autor)
-SMOOTH = 7  # quadros da mediana móvel (~110 ms): tira o tremido sem atrasar troca de nota
+VOICED = 0.5  # confiança mínima para haver altura (a recomendada pelos dois medidores)
+SMOOTH = 0.11  # s da mediana móvel: tira o tremido sem atrasar troca de nota
 SPLIT = 0.75  # semitons longe da nota atual para começar outra
-SPLIT_FRAMES = 4  # ...por pelo menos este nº de quadros (~64 ms): vibrato rápido não divide
+SPLIT_TIME = 0.064  # ...por pelo menos este tempo (s): vibrato rápido não divide
 MIN_NOTE = 0.08  # s; mais curto que isso é deslize ou ruído
 MAX_GAP = 0.06  # s; falha curta de detecção dentro de uma nota não a interrompe
 SILENCE_DB = 35.0  # quadros mais de 35 dB abaixo do trecho mais alto contam como silêncio
@@ -30,39 +46,85 @@ ARTICULATION = 0.025  # s de silêncio entre sílabas: sem isso a bobina emenda 
 MIN_VOICING = 0.04  # confiança mediana mínima da nota (o RMVPE usa escala mais baixa)
 
 
+log = logging.getLogger(__name__)
+
+
 def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
     """[início, fim) de cada sequência de True."""
     edges = np.flatnonzero(np.diff(np.r_[0, mask.astype(np.int8), 0]))
     return list(zip(edges[::2], edges[1::2], strict=True))
 
 
+def hspe_path() -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return base / "coil-prep" / f"hspe-{HSPE_VERSION}-offline.onnx"
+
+
+def _f0(y: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray, int]:
+    """(altura em Hz, confiança, passo do quadro em amostras) pelo melhor medidor disponível.
+
+    HSPE (Aznar, 2026; https://github.com/IAHispano/HSPE, código MIT; modelo ONNX de 6,6 MB com
+    uso não comercial, baixado na 1ª vez para o cache). Medido com as mesmas regras de nota:
+    na voz limpa do Vocadito empata com o SwiftF0 (71,7% x 70,4% das notas); com acompanhamento
+    no mesmo volume da voz acerta 65,6% contra 50,3% e soa fora de hora 5% do tempo contra 15%.
+    SwiftF0 (Nieradzik, 2025; https://github.com/lars76/swift-f0, MIT; 135 KB, vem no pacote)
+    fica de reserva: sem o pacote `hspe` ou sem rede para o primeiro download.
+    """
+    found = _hspe(y, sr)
+    hop = round(sr * HOP / SR)
+    if found is None:
+        from swift_f0 import SwiftF0
+
+        found = SwiftF0(threads=2, spin=False).detect(y, sr, fmin=FMIN, fmax=FMAX)
+        hop = round(sr * SWIFT_HOP / SR)
+    return np.asarray(found.pitch_hz, dtype=float), np.asarray(found.confidence), hop
+
+
+def _hspe(y: np.ndarray, sr: int):
+    """Resultado do HSPE, ou None (com o motivo no log) quando é o SwiftF0 que deve medir."""
+    try:
+        from hspe import HSPEPredictor
+
+        model = fetch(HSPE_URL, hspe_path(), HSPE_BYTES, HSPE_ATTEMPTS)
+    except (ImportError, RuntimeError, OSError) as e:
+        log.warning("HSPE indisponível (%s); medindo a altura com o SwiftF0", e)
+        return None
+    try:
+        # spin=False (padrão): as threads dormem entre chamadas (a CPU é dividida com outros serviços)
+        predictor = HSPEPredictor(str(model), threads=2)
+    except Exception as e:  # noqa: BLE001 (os erros do onnxruntime derivam de Exception)
+        model.unlink(missing_ok=True)  # arquivo estragado: a próxima vez baixa de novo
+        log.warning("modelo do HSPE ilegível (%s); medindo a altura com o SwiftF0", e)
+        return None
+    try:
+        return predictor.detect(y, sr, fmin=FMIN, fmax=FMAX)
+    except Exception as e:  # noqa: BLE001
+        log.warning("o HSPE falhou (%s); medindo a altura com o SwiftF0", e)
+        return None
+
+
 def pitch_track(y: np.ndarray, sr: int = SR) -> tuple[np.ndarray, ...]:
     """(tempos em s, altura MIDI por quadro (NaN sem voz), confiança, volume).
 
-    SwiftF0 (Nieradzik, 2025; https://github.com/lars76/swift-f0, MIT; modelo de 135 KB no pacote).
-    Na voz do Vocadito acertou o mesmo que o pYIN usado antes, numa fração do tempo.
     O volume usa janela curta (46 ms), para enxergar o vale entre duas sílabas.
     """
     import librosa
-    from swift_f0 import SwiftF0
 
-    # spin=False: as threads dormem entre chamadas (o servidor divide a CPU com outros serviços)
-    found = SwiftF0(threads=2, spin=False).detect(y, sr, fmin=FMIN, fmax=FMAX)
-    f0, conf = np.asarray(found.pitch_hz, dtype=float), np.asarray(found.confidence)
-    level = librosa.feature.rms(y=y, frame_length=736, hop_length=HOP, center=True)[0]
+    f0, conf, hop = _f0(y, sr)
+    level = librosa.feature.rms(y=y, frame_length=736, hop_length=hop, center=True)[0]
     n = min(len(f0), len(level))
     f0, conf, level = f0[:n], conf[:n], level[:n]
     ok = (conf >= VOICED) & np.isfinite(f0) & (f0 > 0)
     if n:
         ok &= level > level.max() * 10 ** (-SILENCE_DB / 20)
     midi = np.where(ok, 69 + 12 * np.log2(np.where(ok, f0, 440.0) / 440.0), np.nan)
-    return np.arange(n) * HOP / sr, midi, conf, level
+    return np.arange(n) * hop / sr, midi, conf, level
 
 
-def _smooth(midi: np.ndarray) -> np.ndarray:
+def _smooth(midi: np.ndarray, frame: float) -> np.ndarray:
     """Mediana móvel só dentro de cada trecho com voz (não mistura com o silêncio)."""
     out = midi.copy()
-    half = SMOOTH // 2
+    half = max(1, round(SMOOTH / frame / 2 - 0.5))  # janela ímpar de ~SMOOTH s
     for a, b in _runs(np.isfinite(midi)):
         seg = midi[a:b]
         for i in range(b - a):
@@ -112,9 +174,10 @@ def notes_from_track(
     """
     if not len(midi):
         return []
-    frame = float(times[1] - times[0]) if len(times) > 1 else HOP / SR
+    frame = float(times[1] - times[0]) if len(times) > 1 else SWIFT_HOP / SR
     dips = _dips(level, frame)
-    midi = _smooth(_close_gaps(midi, round(MAX_GAP / frame), dips))
+    midi = _smooth(_close_gaps(midi, round(MAX_GAP / frame), dips), frame)
+    split = max(1, round(SPLIT_TIME / frame))
     if len(dips):
         midi[dips] = np.nan  # o vale separa as sílabas
     notes: list[list[int]] = []  # [início, fim) em quadros
@@ -122,8 +185,8 @@ def notes_from_track(
         start, ref, away = a, midi[a], 0
         for i in range(a, b):
             away = away + 1 if abs(midi[i] - ref) > SPLIT else 0
-            if away >= SPLIT_FRAMES:  # mudou de nota: o corte é onde começou a mudança
-                cut = i - SPLIT_FRAMES + 1
+            if away >= split:  # mudou de nota: o corte é onde começou a mudança
+                cut = i - split + 1
                 notes.append([start, cut])
                 start, away = cut, 0
             # referência = mediana do começo estável da nota atual
@@ -176,11 +239,8 @@ def _articulate(segments: list[tuple]) -> list[tuple]:
 
 def voice_notes(path: Path) -> list[tuple]:
     """Segmentos (início, fim, (altura MIDI fracionária,)) da voz gravada em `path`."""
-    try:
-        import librosa  # noqa: F401
-        import swift_f0  # noqa: F401
-    except ImportError as e:
-        raise RuntimeError(
-            f"medidor de altura não instalado ({e}); instale o extra [midi-onnx]"
-        ) from None
+    if importlib.util.find_spec("librosa") is None or not any(
+        importlib.util.find_spec(m) for m in ("hspe", "swift_f0")
+    ):
+        raise RuntimeError("medidor de altura não instalado; instale o extra [midi-onnx]")
     return notes_from_track(*pitch_track(decode_mono(path, SR)))

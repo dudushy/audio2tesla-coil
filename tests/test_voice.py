@@ -87,3 +87,120 @@ def test_repeated_syllables_on_the_same_note_stay_separate():
     segs = notes_from_track(times, midi, np.full(120, 0.9), level)
     assert len(segs) == 3 and all(p == (57.2,) for _, _, p in segs)
     assert all(b2 - a1 > 0 for (_, a1, _), (b2, _, _) in itertools.pairwise(segs))
+
+
+def test_note_rules_do_not_depend_on_the_frame_rate():
+    """As janelas são em segundos: o mesmo canto medido a cada 10 ms ou 16 ms dá as mesmas notas."""
+
+    def track(hop_s):
+        t = np.arange(int(4.0 / hop_s)) * hop_s
+        midi = np.where(t < 2.0, 60.0, 64.0) + 0.3 * np.sin(2 * np.pi * 5.5 * t)  # com vibrato
+        midi[(t > 0.9) & (t < 0.93)] = np.nan  # falha curta de detecção
+        midi[(t > 3.0) & (t < 3.045)] = 71.0  # deslize de 45 ms: não é nota
+        return notes_from_track(t, midi)
+
+    fast, slow = track(0.010), track(0.016)
+    assert [round(p[0]) for *_, p in fast] == [round(p[0]) for *_, p in slow] == [60, 64]
+    for (a1, b1, _), (a2, b2, _) in zip(fast, slow, strict=True):
+        assert a1 == pytest.approx(a2, abs=0.03) and b1 == pytest.approx(b2, abs=0.03)
+
+
+class _Found:
+    def __init__(self, n):
+        self.pitch_hz, self.confidence = np.full(n, 220.0), np.full(n, 0.9)
+
+
+def test_pitch_comes_from_hspe_when_it_is_installed(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    from coil_prep import voice
+
+    seen = {}
+
+    class Predictor:
+        def __init__(self, model, threads=None):
+            seen["model"] = model
+
+        def detect(self, y, sr, fmin, fmax):
+            seen["range"] = (sr, fmin, fmax)
+            return _Found(len(y) // 160)
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "hspe", types.SimpleNamespace(HSPEPredictor=Predictor))
+    monkeypatch.setattr(
+        voice, "fetch", lambda url, dst, size, attempts: seen.update(url=url, size=size) or dst
+    )
+    f0, conf, hop = voice._f0(np.zeros(16000, np.float32), 16000)
+    assert hop == 160 and len(f0) == len(conf) == 100
+    assert seen["model"] == str(tmp_path / "coil-prep" / "hspe-2.1.0-offline.onnx")
+    assert seen["range"] == (16000, voice.FMIN, voice.FMAX)
+    assert seen["url"].startswith("https://huggingface.co/IAHispano/HSPE/resolve/") and (
+        seen["size"] == voice.HSPE_BYTES
+    )
+
+
+@pytest.mark.parametrize("failure", ["missing", "offline"])
+def test_pitch_falls_back_to_swiftf0(monkeypatch, failure):
+    import sys
+    import types
+
+    from coil_prep import voice
+
+    class Swift:
+        def __init__(self, threads=None, spin=True):
+            pass
+
+        def detect(self, y, sr, fmin, fmax):
+            return _Found(len(y) // 256)
+
+    def no_network(url, dst, size, attempts):
+        raise RuntimeError("download incompleto")
+
+    hspe = None  # None em sys.modules faz o import falhar, como se o pacote não existisse
+    if failure == "offline":
+        hspe = types.SimpleNamespace(HSPEPredictor=lambda *a, **k: pytest.fail("sem modelo"))
+        monkeypatch.setattr(voice, "fetch", no_network)
+    monkeypatch.setitem(sys.modules, "hspe", hspe)
+    monkeypatch.setitem(sys.modules, "swift_f0", types.SimpleNamespace(SwiftF0=Swift))
+    f0, _, hop = voice._f0(np.zeros(16000, np.float32), 16000)
+    assert hop == 256 and len(f0) == 62
+
+
+def test_voice_notes_needs_a_pitch_tracker(monkeypatch, tmp_path):
+    from coil_prep import voice
+
+    monkeypatch.setattr(
+        voice.importlib.util, "find_spec", lambda name: None if name != "librosa" else object()
+    )
+    with pytest.raises(RuntimeError, match="medidor de altura"):
+        voice_notes(tmp_path / "x.wav")
+
+
+def test_unreadable_hspe_model_is_removed_and_swiftf0_takes_over(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    from coil_prep import voice
+
+    class Swift:
+        def __init__(self, threads=None, spin=True):
+            pass
+
+        def detect(self, y, sr, fmin, fmax):
+            return _Found(len(y) // 256)
+
+    def broken(model, threads=None):
+        raise ValueError("InvalidProtobuf")  # o onnxruntime não usa RuntimeError
+
+    def fake_fetch(url, dst, size, attempts):
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"lixo")
+        return dst
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "hspe", types.SimpleNamespace(HSPEPredictor=broken))
+    monkeypatch.setitem(sys.modules, "swift_f0", types.SimpleNamespace(SwiftF0=Swift))
+    monkeypatch.setattr(voice, "fetch", fake_fetch)
+    _, _, hop = voice._f0(np.zeros(16000, np.float32), 16000)
+    assert hop == 256 and not voice.hspe_path().exists()

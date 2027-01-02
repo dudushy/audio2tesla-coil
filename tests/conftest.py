@@ -23,6 +23,27 @@ def sine(freq: float, seconds: float = 1.0, amp: float = 1.0) -> np.ndarray:
     return amp * np.sin(2 * np.pi * freq * t)
 
 
+@pytest.fixture(autouse=True)
+def no_game_model(monkeypatch):
+    """Nenhum teste baixa o GAME: a voz cantada é lida pelo medidor de altura, salvo se o teste
+    disser o contrário."""
+    from coil_prep import game
+
+    monkeypatch.setattr(game, "available", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def no_hspe_download(monkeypatch):
+    """Nenhum teste vai à rede buscar o HSPE: a altura é medida pelo SwiftF0 (que vem no pacote),
+    salvo se o teste trocar `voice.fetch`."""
+    from coil_prep import voice
+
+    def offline(url, dst, size=None, attempts=None):
+        raise RuntimeError("os testes não baixam modelos")
+
+    monkeypatch.setattr(voice, "fetch", offline)
+
+
 @pytest.fixture
 def hot_stereo(tmp_path):
     """Seno 440 Hz estéreo com amplitude 3x, clipado em ±1 (pior caso)."""

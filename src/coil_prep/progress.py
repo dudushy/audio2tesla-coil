@@ -27,6 +27,7 @@ DEFAULTS: dict[str, tuple[float, float]] = {
     "separate.roformer": (15.0, 1.5),
     "separate.band": (4.0, 0.35),
     "voice": (1.0, 0.02),
+    "sung": (3.0, 0.15),  # GAME: 0,08 s/s medido com 4 threads
     "rmvpe": (5.0, 0.3),
     "mt3": (20.0, 3.0),
     "fft": (0.5, 0.01),

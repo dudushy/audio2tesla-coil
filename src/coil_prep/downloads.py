@@ -14,15 +14,21 @@ ATTEMPTS = 30
 CHUNK = 1 << 20
 
 
-def fetch(url: str, dst: Path, size: int | None = None) -> Path:
-    """Baixa `url` em `dst` (via `dst`.part, com Range para retomar). Pula se já está completo."""
+def fetch(url: str, dst: Path, size: int | None = None, attempts: int = ATTEMPTS) -> Path:
+    """Baixa `url` em `dst` (via `dst`.part, com Range para retomar). Pula se já está completo.
+
+    `attempts` menor serve a quem tem um plano B: sem rede, desiste em segundos, não em minutos.
+    """
     if dst.is_file() and (size is None or dst.stat().st_size == size):
         return dst
     dst.parent.mkdir(parents=True, exist_ok=True)
     part = dst.with_name(dst.name + ".part")
     last_error = None
-    for attempt in range(ATTEMPTS):
+    for attempt in range(attempts):
         have = part.stat().st_size if part.exists() else 0
+        if size is not None and have > size:  # sobra de outro download: recomeça
+            part.unlink()
+            have = 0
         if size is not None and have >= size:
             break
         headers = {"User-Agent": USER_AGENT} | ({"Range": f"bytes={have}-"} if have else {})
@@ -39,7 +45,8 @@ def fetch(url: str, dst: Path, size: int | None = None) -> Path:
                 break
         except OSError as e:
             last_error = e
-            time.sleep(min(30, 2 + 3 * attempt))
+            if attempt + 1 < attempts:
+                time.sleep(min(30, 2 + 3 * attempt))
     got = part.stat().st_size if part.exists() else 0
     if size is not None and got != size:
         raise RuntimeError(
