@@ -1,13 +1,14 @@
 """Fluxo único: URL ou arquivo -> (stem) -> melodia -> onda quadrada -> WAV para a bobina."""
 
 import math
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
-from . import arrange, beatgrid, fidelity, mt3, rmvpe
+from . import arrange, beatgrid, fidelity, game, mt3, rmvpe
 from . import grade as grading
 from . import notes as notes_mod
 from .analysis import analyze
@@ -95,6 +96,14 @@ Progress = Callable[[str], None]
 EXTRACT_STAGE = {"exact": "voice", "vocalpitch": "rmvpe", "noteblock": "fft", "mt3": "mt3"}
 
 
+def _extract_stage(method: str, stem: str) -> str:
+    """Etapa que extrai as notas. A voz separada da música é lida como canto (`sung_notes`),
+    bem mais lenta que o medidor de altura: tem etapa própria para a previsão de tempo."""
+    if method == "exact" and stem == "vocals":
+        return "sung"
+    return EXTRACT_STAGE.get(method, "transcribe")
+
+
 def stage_plan(
     method: str,
     stem: str,
@@ -125,12 +134,12 @@ def stage_plan(
         plan.append((f"separate.{model}", f"{model}:{stem}"))
     if method == "auto":
         if sep_ok:
-            plan += [("separate.htdemucs", "htdemucs:vocals"), ("voice", None)]
+            plan += [("separate.htdemucs", "htdemucs:vocals"), ("sung", None)]
         plan.append(("transcribe", None))
     elif method == "melobass":
-        plan += [("separate.band", "htdemucs:band"), ("voice", None), ("transcribe", None)]
+        plan += [("separate.band", "htdemucs:band"), ("sung", None), ("transcribe", None)]
     else:
-        plan.append((EXTRACT_STAGE.get(method, "transcribe"), None))
+        plan.append((_extract_stage(method, stem), None))
     if graded:
         if sep_ok and method != "melobass":
             plan.append(("separate.htdemucs", "htdemucs:vocals"))
@@ -341,7 +350,7 @@ def process(
     if is_midi or method in ("auto", "melobass"):
         progress("Extraindo a melodia...")
     else:
-        stage(progress, EXTRACT_STAGE.get(method, "transcribe"), "Extraindo a melodia...")
+        stage(progress, _extract_stage(method, stem), "Extraindo a melodia...")
     parts_info, chosen_part, bpm, lead = (), None, None, ""
     bass: list[tuple] = []  # só na forma "melobass"
     melody_audio = origin  # de onde sai a melodia tocada por instrumentos
@@ -407,7 +416,8 @@ def process(
                 sung = arrange.clean_melody(sung)
             segments = fill_pauses(sung, lead_line(notes_from(backing)), length)
         elif method == "exact":
-            segments = voice_notes(origin)
+            # a voz separada de uma música é canto: o GAME acha as notas melhor que as regras
+            segments = sung_notes(origin, progress) if stem == "vocals" else voice_notes(origin)
         elif method == "vocalpitch":
             progress("Medindo a melodia cantada (RMVPE; 1ª vez baixa o modelo, 362 MB)...")
             segments = rmvpe.voice_notes(origin)
@@ -563,8 +573,29 @@ def _find_voice(audio: Path, workdir: Path, progress: Progress) -> tuple[list, P
     sung, length = _is_sung(voice, audio)
     if not sung:
         return [], audio, length
-    stage(progress, "voice", "Lendo as notas cantadas...")
-    return voice_notes(voice), voice.with_name("no_vocals.wav"), length
+    stage(progress, "sung", "Lendo as notas cantadas...")
+    return sung_notes(voice, progress), voice.with_name("no_vocals.wav"), length
+
+
+def sung_notes(voice: Path, progress: Progress = lambda _msg: None) -> list[tuple]:
+    """Notas (início, fim, (altura,)) da voz cantada já separada da música.
+
+    Usa o GAME, treinado para achar onde cada nota cantada começa e acaba. Em 13 músicas do
+    MIR-ST500 (voz separada pelo Demucs) acertou 68% das notas e 86% do tempo, contra 35% e 69%
+    do medidor de altura com regras (`voice_notes`), que fica como reserva: sem o onnxruntime,
+    com `COIL_GAME=off` ou se o modelo não puder ser baixado. `COIL_GAME` também escolhe o
+    tamanho (small, medium, large); o pequeno rendeu o mesmo que os maiores.
+    """
+    size = os.environ.get("COIL_GAME", game.DEFAULT).strip().lower()
+    if size in game.MODELS and game.available():
+        try:
+            if not game.downloaded(size):
+                mb = round(game.MODELS[size] / 1e6)
+                progress(f"Baixando o modelo de notas cantadas (GAME, {mb} MB, só na 1ª vez)...")
+            return game.voice_notes(voice, size)
+        except (RuntimeError, OSError, ValueError, MemoryError) as e:
+            progress(f"GAME indisponível ({e}); lendo as notas pelo medidor de altura...")
+    return voice_notes(voice)
 
 
 def _is_sung(voice: Path, audio: Path) -> tuple[bool, float]:

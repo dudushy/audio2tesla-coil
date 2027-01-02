@@ -136,7 +136,7 @@ def test_stage_plan_follows_the_pipeline_branches(monkeypatch):
     assert keys(method="auto", stem="mix", is_midi=False, trimmed=True) == [
         "trim",
         "separate.htdemucs",
-        "voice",
+        "sung",
         "transcribe",
         "render",
     ]
@@ -153,7 +153,7 @@ def test_stage_plan_follows_the_pipeline_branches(monkeypatch):
     assert keys(method="melobass", stem="other", is_midi=False) == [
         "separate.htdemucs",
         "separate.band",
-        "voice",
+        "sung",
         "transcribe",
         "render",
     ]
@@ -162,6 +162,13 @@ def test_stage_plan_follows_the_pipeline_branches(monkeypatch):
         "grade",
         "render",
     ]
+    # afinação exata: a voz separada da música é lida como canto; a gravação, pelo medidor de altura
+    assert keys(method="exact", stem="vocals", is_midi=False) == [
+        "separate.htdemucs",
+        "sung",
+        "render",
+    ]
+    assert keys(method="exact", stem="mix", is_midi=False) == ["voice", "render"]
 
 
 def test_batch_eta_counts_the_queue_and_shares_the_separation(tmp_path, monkeypatch):
